@@ -280,9 +280,12 @@ pub fn template_ok(tiles: &Tiles, edges: u8) -> bool {
 fn bare(edges: u8, rope: bool) -> Tiles {
     let mut t = [[AIR; 8]; 8];
     t[7] = [ROCK; 8];
+    // The right wall is WALL above the floor, because ROCK shows only its
+    // top: a wall of rock in the open is invisible, and its foot looks like
+    // a hole in the floor.
     if edges & R == 0 {
-        for row in t.iter_mut() {
-            row[7] = ROCK;
+        for row in t.iter_mut().take(7) {
+            row[7] = WALL;
         }
     }
     if edges & U != 0 {
@@ -570,7 +573,7 @@ fn hall(design: usize) -> Vec<Template> {
     for (r, row) in big.iter_mut().enumerate() {
         // The hall's own right wall; the left wall is its neighbor's.
         if r < 8 {
-            row[31] = ROCK;
+            row[31] = WALL;
         }
     }
     for c in 0..32 {
@@ -986,6 +989,24 @@ mod tests {
             for v in 0..VARIANTS {
                 let t = standard(edges, v, &mut rng);
                 assert!(template_ok(&t.tiles, edges), "edges {edges} variant {v}");
+            }
+        }
+    }
+
+    #[test]
+    fn no_wall_of_rock_stands_in_the_open() {
+        // ROCK shows only its top. A column of it in the open is invisible,
+        // and its foot looks like a hole in the floor.
+        let w = generate(2027);
+        let open = |x: usize, y: usize| !tile::solid(w.tile(x, y));
+        for y in 1..WH {
+            for x in 1..WW - 1 {
+                if w.tile(x, y) == ROCK && !open(x, y - 1) {
+                    assert!(
+                        !(open(x - 1, y) && open(x + 1, y)),
+                        "a hidden wall of rock at tile {x}, {y}"
+                    );
+                }
             }
         }
     }
