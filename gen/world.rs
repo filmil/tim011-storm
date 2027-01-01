@@ -327,12 +327,12 @@ fn feature(t: &mut Tiles, edges: u8, kind: usize, rng: &mut Rng) {
     let side = if rng.chance(50) { 1 } else { 4 };
     match kind {
         // A bump to jump over.
-        1 => set_if_free(t, &keep, 6, [1, 5][rng.below(2)], ROCK),
+        1 => set_if_free(t, &keep, 6, [1, 5][rng.below(2)], WALL),
         // A rock two tiles high.
         2 => {
             let c = [1, 5][rng.below(2)];
-            set_if_free(t, &keep, 6, c, ROCK);
-            set_if_free(t, &keep, 5, c, ROCK);
+            set_if_free(t, &keep, 6, c, WALL);
+            set_if_free(t, &keep, 5, c, WALL);
         }
         // Spikes on the floor.
         3 => {
@@ -351,7 +351,7 @@ fn feature(t: &mut Tiles, edges: u8, kind: usize, rng: &mut Rng) {
         5 => {
             for c in 0..7 {
                 if rng.chance(70) {
-                    set_if_free(t, &keep, 0, c, ROCK);
+                    set_if_free(t, &keep, 0, c, WALL);
                 }
             }
         }
@@ -403,12 +403,12 @@ fn roughen(t: &mut Tiles, edges: u8, rng: &mut Rng) {
     let keep = kept(edges);
     for c in 0..7 {
         if rng.chance(18) {
-            set_if_free(t, &keep, 0, c, ROCK);
+            set_if_free(t, &keep, 0, c, WALL);
         }
     }
     for c in 1..6 {
         if rng.chance(8) && t[6][c - 1] == AIR && t[6][c + 1] == AIR {
-            set_if_free(t, &keep, 6, c, ROCK);
+            set_if_free(t, &keep, 6, c, WALL);
         }
     }
     for c in 0..7 {
@@ -613,8 +613,8 @@ fn hall(design: usize) -> Vec<Template> {
             for c in 10..21 {
                 big[9][c] = PLAT;
             }
-            big[14][4] = ROCK;
-            big[14][27] = ROCK;
+            big[14][4] = WALL;
+            big[14][27] = WALL;
         }
     }
     let mut out = Vec::new();

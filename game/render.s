@@ -730,7 +730,8 @@ fc_hi:	add	a,#0			; the pages of the theme
 	ret
 
 ; pic_lo and pic_hi, for each kind * 16 + the kind above: the low byte
-; and the page of picture * 16.
+; and the page of picture * 16. A solid kind under air, or other than wall
+; under wall, is drawn with its top edge.
 make_pic_tabs:
 	ld	a,(fc_lo + 1)
 	ld	h,a
@@ -746,6 +747,17 @@ make_pic_tabs:
 	rrca
 	and	#0x0f
 	ld	b,a			; the kind
+	; A block of wall on rock keeps the rock's edge, so the floor under
+	; a block does not look broken.
+	ld	a,l
+	and	#0x0f
+	cp	#T_WALL
+	jr	nz,3$
+	ld	a,b
+	cp	#T_WALL
+	jr	z,3$
+	ld	c,#0
+3$:	ld	a,b
 	call	kind_solid
 	or	a
 	jr	z,2$

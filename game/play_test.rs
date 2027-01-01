@@ -105,3 +105,45 @@ fn a_ladder_in_a_floor_holds_the_hero() {
     assert!(x < 2068, "x {x}: did not cross the ladder");
     assert_eq!(y, 4016, "fell through the ladder");
 }
+
+/// Puts the hero beside a block of wall on the floor at x 1896 to 1903,
+/// whose top is at row 3824, and lets it land.
+fn beside_a_block() -> Game {
+    let mut g = Game::start();
+    let (x, y) = (g.syms["hero_x"] as usize, g.syms["hero_y"] as usize);
+    g.r.board.ram[x..x + 2].copy_from_slice(&1880u16.to_le_bytes());
+    g.r.board.ram[y..y + 2].copy_from_slice(&3816u16.to_le_bytes());
+    g.r.frames(40);
+    assert_eq!(g.hero(), (1880, 3824), "not on the floor beside the block");
+    g
+}
+
+#[test]
+fn the_floor_under_a_block_keeps_its_edge() {
+    let g = beside_a_block();
+    let (cx, cy) = (g.word("cam_x") as usize, g.word("cam_y") as usize);
+    let p = g.r.picture();
+    let row = &p[(3832 - cy) * 512..][..512];
+    // The top of the floor, beside the block and under it.
+    for x in [1888, 1896] {
+        let tile = &row[x - cx..x - cx + 8];
+        assert!(tile.contains(&3), "no floor edge at x {x}: {tile:?}");
+    }
+}
+
+#[test]
+fn the_hero_jumps_over_a_block() {
+    let mut g = beside_a_block();
+    // Walk into the block with key repeats, then jump: the jump key stops
+    // the repeats of the arrow key.
+    for _ in 0..6 {
+        g.r.keys.push_back(b'D');
+        g.r.frames(3);
+    }
+    assert_eq!(g.hero().0, 1892, "did not walk up to the block");
+    g.hold(JUMP, 4);
+    g.r.frames(50);
+    let (x, y) = g.hero();
+    assert!(x >= 1904, "x {x}: did not get over the block");
+    assert_eq!(y, 3824, "not back on the floor");
+}
