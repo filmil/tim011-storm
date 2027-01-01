@@ -147,3 +147,25 @@ fn the_hero_jumps_over_a_block() {
     assert!(x >= 1904, "x {x}: did not get over the block");
     assert_eq!(y, 3824, "not back on the floor");
 }
+
+#[test]
+fn the_arrow_keys_move_the_hero() {
+    // The arrow keys of the TIM-011 send C1h up, C2h down, C3h right and
+    // C4h left.
+    let mut g = Game::start();
+    let (x0, _) = g.hero();
+    for _ in 0..6 {
+        g.r.keys.push_back(0xc3);
+        g.r.frames(3);
+    }
+    g.r.frames(10);
+    let (x1, _) = g.hero();
+    assert!(x1 > x0, "right: x {x0} to {x1}");
+    for _ in 0..12 {
+        g.r.keys.push_back(0xc4);
+        g.r.frames(3);
+    }
+    g.r.frames(10);
+    let (x2, _) = g.hero();
+    assert!(x2 < x1, "left: x {x1} to {x2}");
+}

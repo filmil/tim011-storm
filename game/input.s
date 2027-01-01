@@ -167,6 +167,8 @@ kc_digit:
 	ret
 2$:	cp	#'a'
 	jr	c,3$
+	cp	#'z' + 1
+	jr	nc,3$			; the arrow keys send C1h to C4h
 	sub	#0x20			; upper case
 3$:	ld	hl,#key_map
 4$:	ld	c,(hl)
@@ -199,11 +201,12 @@ kc_digit:
 5$:	ld	(hl),a
 	ret
 
-; Key codes and the slots they hold. The codes of the arrow keys of the
-; TIM-011 are still to be measured; Ctrl-S, Ctrl-D, Ctrl-E and Ctrl-X, as
-; WordStar has them, stand in for them until then.
+; Key codes and the slots they hold. The arrow keys of the TIM-011 send
+; C1h (up), C2h (down), C3h (right) and C4h (left). Ctrl-S, Ctrl-D, Ctrl-E
+; and Ctrl-X work too, as WordStar has them.
 key_map:
 	.db	'A',0, 'D',1, 'W',2, 'S',3
+	.db	0xc4,0, 0xc3,1, 0xc1,2, 0xc2,3
 	.db	'J',0, 'L',1, 'I',2, 'K',3
 	.db	0x13,0, 0x04,1, 0x05,2, 0x18,3
 	.db	' ',4, 'M',5, 'F',5, 0x0d,5
