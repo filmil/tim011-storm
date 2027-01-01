@@ -208,6 +208,26 @@ impl Runner {
     }
 }
 
+/// Reads the global symbols from a wide linker map.
+pub fn symbols(map: &str) -> std::collections::HashMap<String, u16> {
+    let mut out = std::collections::HashMap::new();
+    for line in map.lines() {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let mut i = 0;
+        while i + 1 < words.len() {
+            if let Ok(v) = u32::from_str_radix(words[i], 16) {
+                if words[i].len() == 8 && words[i + 1] != "|" {
+                    out.insert(words[i + 1].to_string(), v as u16);
+                    i += 2;
+                    continue;
+                }
+            }
+            i += 1;
+        }
+    }
+    out
+}
+
 /// Encodes a picture of levels as a grayscale PNG file, without
 /// compression, each pixel doubled across and tripled down to the shape of
 /// the tube.

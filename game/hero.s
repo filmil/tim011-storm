@@ -54,6 +54,7 @@ hero_hp:	.ds	1
 hero_hurt:	.ds	1		; frames of blinking after a hit
 jump_latch:	.ds	1		; set until the jump key goes up
 moved:		.ds	1
+air_dx:		.ds	1		; the keys left or right held when the feet left the ground
 
 	.area	_CODE
 
@@ -172,6 +173,9 @@ st_foot:
 	ld	a,(keys)
 	and	#K_DOWN
 	jr	nz,2$			; going down the ladder
+	ld	a,(hero_state)
+	cp	#ST_GROUND
+	jr	z,3$			; walking over a ladder: it is floor
 	push	de
 	ld	a,e
 	sub	#8
@@ -182,7 +186,7 @@ st_foot:
 	pop	de
 	and	#TF_CLIMB
 	jr	nz,2$
-	or	#1
+3$:	or	#1
 	ret
 2$:	xor	a
 	ret
@@ -224,18 +228,14 @@ hero_update:
 	ld	a,(keys)
 	and	#K_UP
 	jr	z,3$
-	ld	hl,(hero_x)
-	ld	de,(hero_y)
 	ld	a,#4
-	call	climb_at
+	call	find_ladder
 	jp	nz,grab
 3$:	ld	a,(keys)
 	and	#K_DOWN
 	jr	z,4$
-	ld	hl,(hero_x)
-	ld	de,(hero_y)
 	ld	a,#8
-	call	climb_at
+	call	find_ladder
 	jp	nz,grab
 4$:	; Jump from the ground.
 	ld	a,(hero_state)
@@ -249,6 +249,7 @@ hero_update:
 	jr	nz,5$
 	inc	a
 	ld	(jump_latch),a
+	call	keep_dx
 	ld	a,#-JUMP_V
 	ld	(hero_vy),a
 	ld	a,#ST_AIR
@@ -261,6 +262,7 @@ hero_update:
 	jp	nz,pictures
 	ld	a,#ST_AIR
 	ld	(hero_state),a
+	call	keep_dx			; off an edge
 	xor	a
 	ld	(hero_vy),a
 	; fall through
@@ -320,6 +322,7 @@ fall_down:
 	jp	pictures
 land:
 	xor	a
+	ld	(air_dx),a
 	ld	(hero_vy),a
 	ld	(hero_sub),a
 	ld	a,#ST_GROUND
@@ -349,8 +352,9 @@ climb:
 	; Off the ladder, sideways.
 	ld	a,#ST_AIR
 	ld	(hero_state),a
+	call	keep_dx
 	call	walk
-	jr	pictures
+	jp	pictures
 1$:	ld	a,(keys)
 	and	#K_JUMP
 	jr	z,2$
@@ -361,9 +365,11 @@ climb:
 	ld	(jump_latch),a
 	ld	a,#ST_AIR
 	ld	(hero_state),a
+	xor	a
+	ld	(air_dx),a
 	ld	a,#-JUMP_V / 2
 	ld	(hero_vy),a
-	jr	pictures
+	jp	pictures
 2$:	ld	a,(keys)
 	and	#K_UP
 	jr	z,3$
@@ -374,7 +380,7 @@ climb:
 	jr	z,top			; the ladder ends
 	dec	de
 	call	row_solid
-	jr	nz,pictures
+	jp	nz,pictures
 	ld	(hero_y),de
 	ld	a,#1
 	ld	(moved),a
@@ -389,6 +395,8 @@ climb:
 	jr	nz,4$
 	ld	a,#ST_AIR		; the ladder ends below: let go
 	ld	(hero_state),a
+	xor	a
+	ld	(air_dx),a
 	jr	pictures
 4$:	inc	de
 	ld	(hero_y),de
@@ -399,6 +407,47 @@ top:
 	ld	a,#ST_GROUND
 	ld	(hero_state),a
 	; fall through
+
+; Keeps the direction held now for the time in the air: the keyboard
+; repeats only the key pressed last, so a jump key stops the repeats of an
+; arrow key.
+keep_dx:
+	ld	a,(keys)
+	and	#K_LEFT | K_RIGHT
+	cp	#K_LEFT | K_RIGHT
+	jr	nz,1$
+	xor	a
+1$:	ld	(air_dx),a
+	ret
+
+; Z clear when there is a ladder or a rope at row hero_y + A, under the
+; middle of the hero or up to 4 pixels to its side; hero_x then moves over
+; it, so that grab puts the hero in its middle.
+find_ladder:
+	ld	(fl_row + 1),a
+	ld	ix,#fl_steps
+fl_next:	ld	a,(ix)
+	cp	#0x80
+	ret	z			; none
+	ld	hl,(hero_x)
+	ld	e,a
+	ld	d,#0
+	bit	7,a
+	jr	z,fl_pos
+	dec	d
+fl_pos:	add	hl,de
+	bit	7,h
+	jr	nz,fl_skip			; past the left edge of the world
+	ld	de,(hero_y)
+fl_row:	ld	a,#0
+	call	climb_at
+	jr	z,fl_skip
+	ld	(hero_x),hl
+	ret				; Z clear
+fl_skip:	inc	ix
+	jr	fl_next
+fl_steps:
+	.db	0, -2, 2, -4, 4, 0x80
 
 ; Chooses the picture of the hero.
 pictures:
@@ -434,8 +483,21 @@ pictures:
 walk:
 	ld	a,(keys)
 	and	#K_LEFT | K_RIGHT
+	jr	nz,5$
+	ld	a,(hero_state)
+	cp	#ST_AIR
+	ret	nz
+	ld	a,(air_dx)		; in the air the hero keeps going
+	or	a
 	ret	z
-	cp	#K_LEFT | K_RIGHT
+	jr	6$
+5$:	ld	b,a
+	ld	a,(hero_state)
+	cp	#ST_AIR
+	ld	a,b
+	jr	nz,6$
+	ld	(air_dx),a		; a new direction in the air
+6$:	cp	#K_LEFT | K_RIGHT
 	ret	z
 	and	#K_LEFT
 	ld	(hero_dir),a		; 1 for left

@@ -43,6 +43,9 @@
 	.globl	hud_init
 	.globl	hud_update
 	.globl	screen_clear
+	.globl	help_show
+	.globl	help_want
+	.globl	span_clear
 	.globl	rand
 	.globl	rand_seed
 
@@ -93,6 +96,7 @@ _main:
 	ld	(torch_level),a
 	call	camera_jump
 	call	flash_init
+	call	help_show
 	call	hud_init
 	call	frame_init
 
@@ -101,6 +105,9 @@ loop:
 	ld	a,(quit)
 	or	a
 	jr	nz,done
+	ld	a,(help_want)
+	or	a
+	call	nz,help_again
 	call	hero_update
 	call	camera_follow
 	call	flash_update
@@ -116,6 +123,14 @@ loop:
 done:
 	call	screen_clear
 	ret
+
+; Shows the help, then draws the game anew.
+help_again:
+	xor	a
+	ld	(help_want),a
+	call	help_show
+	call	hud_init
+	jp	span_clear
 
 ; The game runs at 25 frames a second: timer 1 of the HD64180 (PRT1)
 ; counts down at the clock / 20 and sets its flag every 40 ms. The

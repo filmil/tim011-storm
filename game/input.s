@@ -14,6 +14,7 @@
 	.globl	keys
 	.globl	quit
 	.globl	weapon_pick
+	.globl	help_want
 	.globl	input_init
 	.globl	input_read
 	.globl	back_off
@@ -40,6 +41,7 @@ held:		.ds	6
 last_code:	.ds	1
 back_off:	.ds	1		; set: open air is black even in the light
 weapon_pick:	.ds	1		; a weapon number key, 1 .. 9, or 0
+help_want:	.ds	1		; set: H was pressed
 
 	.area	_CODE
 
@@ -139,7 +141,14 @@ key_code:
 	jr	nz,1$
 	ld	(quit),a
 	ret
-1$:	cp	#'B'			; B or b: the back wall on or off
+1$:	cp	#'H'			; H or h: the help
+	jr	z,kc_help
+	cp	#'h'
+	jr	nz,kc_b
+kc_help:
+	ld	(help_want),a
+	ret
+kc_b:	cp	#'B'			; B or b: the back wall on or off
 	jr	z,kc_back
 	cp	#'b'
 	jr	nz,kc_digit

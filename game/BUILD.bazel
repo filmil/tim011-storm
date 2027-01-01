@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
+load("@rules_rust//rust:defs.bzl", "rust_test")
 load("//build:z80.bzl", "z80_com")
 
 package(default_visibility = ["//visibility:public"])
@@ -23,4 +24,20 @@ z80_com(
         "//gen:world.s",
     ],
     incs = ["//gen:world.inc"],
+)
+
+# Plays the game on the harness.
+rust_test(
+    name = "play_test",
+    size = "small",
+    srcs = ["play_test.rs"],
+    data = [
+        ":oluja.com",
+        ":oluja.map",
+    ],
+    env = {
+        "GAME": "$(rootpath :oluja.com)",
+        "MAP": "$(rootpath :oluja.map)",
+    },
+    deps = ["//harness"],
 )

@@ -16,28 +16,8 @@
 //! * `p<n>` runs n frames and prints where the time went, by symbol, down
 //!   to 0.1%.
 
-use harness::{png, Runner};
+use harness::{png, symbols, Runner};
 use std::collections::HashMap;
-
-/// Reads the global symbols from a wide linker map.
-fn symbols(map: &str) -> HashMap<String, u16> {
-    let mut out = HashMap::new();
-    for line in map.lines() {
-        let words: Vec<&str> = line.split_whitespace().collect();
-        let mut i = 0;
-        while i + 1 < words.len() {
-            if let Ok(v) = u32::from_str_radix(words[i], 16) {
-                if words[i].len() == 8 && words[i + 1] != "|" {
-                    out.insert(words[i + 1].to_string(), v as u16);
-                    i += 2;
-                    continue;
-                }
-            }
-            i += 1;
-        }
-    }
-    out
-}
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
