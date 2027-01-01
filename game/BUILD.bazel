@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("//build:z80.bzl", "z80_com")
+
+package(default_visibility = ["//visibility:public"])
+
+# The game, OLUJA.COM.
+z80_com(
+    name = "oluja",
+    srcs = [
+        # crt0 comes first: it fixes the order of the areas.
+        "crt0.s",
+        "main.s",
+        "input.s",
+        "hero.s",
+        "tiles.s",
+        "render.s",
+        "sprites.s",
+        "actors.s",
+        "flash.s",
+        "hud.s",
+        "sound.s",
+        "//gen:world.s",
+    ],
+    incs = ["//gen:world.inc"],
+)

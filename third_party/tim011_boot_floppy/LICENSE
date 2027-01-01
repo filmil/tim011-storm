@@ -1,0 +1,11 @@
+The TIM-011 boot diskette with CompactFlash support
+====================================================
+
+boot_floppy_with_CF_support.img is a TIM-011 system diskette: ZCPR3 (the
+Z-System) on CP/M, with the TIM-011 system files and utilities.
+It comes from the TIM-011 resources at https://blog.8bitchip.info/tim011-resources/.
+
+Its license is not known.
+The people who own its parts keep every right to them.
+It is here only to make the diskette that starts the game, and it is not
+under the license of this repository.

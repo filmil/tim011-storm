@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: Apache-2.0
+
+"""Oluja: a platformer for the TIM-011, in the dark, during a thunderstorm."""
+
+module(
+    name = "tim011_storm",
+    version = "0.0.0",
+    bazel_compatibility = [">=8.0.0"],
+)
+
+bazel_dep(name = "platforms", version = "1.1.0")
+bazel_dep(name = "rules_rust", version = "0.74.0")
+bazel_dep(name = "hermetic_cc_toolchain", version = "4.3.0")
+
+bazel_dep(name = "buildifier_prebuilt", version = "10.3.0.2", dev_dependency = True)
+
+# The simulator runs the game in the tests.
+bazel_dep(name = "tim011_sim", version = "0.0.0")
+git_override(
+    module_name = "tim011_sim",
+    commit = "9c7236120382a4daeae4a4beb317af021704765c",
+    remote = "https://github.com/filmil/tim011-sim.git",
+)
+
+rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
+rust.toolchain(
+    edition = "2021",
+    versions = ["1.90.0"],
+)
+use_repo(rust, "rust_toolchains")
+
+register_toolchains("@rust_toolchains//:all")
+
+# rustc links through a C toolchain, and this one does not need a compiler
+# on the host.
+zig = use_extension("@hermetic_cc_toolchain//toolchain:ext.bzl", "toolchains")
+use_repo(zig, "zig_sdk")
+
+register_toolchains("@zig_sdk//toolchain:linux_amd64_gnu.2.28")
+
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+# The Z80 and HD64180 compiler, assembler and linker. Prebuilt for Linux.
+http_archive(
+    name = "sdcc",
+    build_file = "//third_party/sdcc:sdcc.BUILD",
+    strip_prefix = "sdcc-4.3.0",
+    type = "tar.bz2",
+    urls = ["https://downloads.sourceforge.net/project/sdcc/sdcc-linux-amd64/4.3.0/sdcc-4.3.0-amd64-unknown-linux2.5.tar.bz2"],
+)
+
+# The ROMs of the TIM-011, for the test that starts the game's diskette.
+# Their license is not known; the build downloads them and never ships them.
+http_archive(
+    name = "tim011_roms",
+    build_file_content = 'exports_files(["sys_tim011.bin", "tast_tim011.bin"])',
+    sha256 = "948f6a03f292dcef6f5a2614d5d9657d5b4e97096bd76e15e35e4ec5da0cb248",
+    urls = ["https://blog.8bitchip.info/wp-content/uploads/2024/04/tim011_boot_rom.zip"],
+)

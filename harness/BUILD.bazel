@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+
+package(default_visibility = ["//visibility:public"])
+
+# Runs a CP/M program on the simulator's CPU without a ROM.
+rust_library(
+    name = "harness",
+    srcs = ["lib.rs"],
+    deps = ["@tim011_sim//sim"],
+)
+
+rust_test(
+    name = "harness_test",
+    size = "small",
+    crate = ":harness",
+)
+
+# Plays a game from a script and saves pictures of the screen.
+rust_binary(
+    name = "play",
+    srcs = ["play.rs"],
+    deps = [":harness"],
+)

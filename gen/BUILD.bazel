@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+
+package(default_visibility = ["//visibility:public"])
+
+# The world generator. It writes all game data as assembly.
+rust_binary(
+    name = "gen",
+    srcs = glob(["*.rs"]),
+    crate_root = "main.rs",
+)
+
+rust_test(
+    name = "gen_test",
+    size = "small",
+    crate = ":gen",
+)
+
+# The world and the pictures, for the game.
+genrule(
+    name = "world",
+    outs = [
+        "world.s",
+        "world.inc",
+    ],
+    cmd = "$(execpath :gen) --asm $(execpath world.s) --inc $(execpath world.inc)",
+    tools = [":gen"],
+)
+
+# The whole map at one pixel a tile: bazel build //gen:map
+genrule(
+    name = "map",
+    outs = ["map.png"],
+    cmd = "$(execpath :gen) --map $@",
+    tools = [":gen"],
+)

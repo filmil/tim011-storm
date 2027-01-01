@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+
+package(default_visibility = ["//visibility:public"])
+
+rust_binary(
+    name = "ihx2com",
+    srcs = ["ihx2com.rs"],
+)
+
+rust_test(
+    name = "ihx2com_test",
+    size = "small",
+    crate = ":ihx2com",
+)
+
+# Makes the diskette that starts the game.
+rust_binary(
+    name = "mkboot",
+    srcs = ["mkboot.rs"],
+)
+
+rust_test(
+    name = "mkboot_test",
+    size = "small",
+    crate = ":mkboot",
+)

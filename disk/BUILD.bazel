@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_rust//rust:defs.bzl", "rust_test")
+
+package(default_visibility = ["//visibility:public"])
+
+# OLUJA.IMG: the boot diskette, which starts the game at power on.
+genrule(
+    name = "oluja_img",
+    srcs = [
+        "//third_party/tim011_boot_floppy:boot_floppy_with_CF_support.img",
+        "//game:oluja.com",
+    ],
+    outs = ["oluja.img"],
+    cmd = "$(execpath //tools:mkboot) $(execpath //third_party/tim011_boot_floppy:boot_floppy_with_CF_support.img) $(execpath //game:oluja.com) OLUJA $@",
+    tools = ["//tools:mkboot"],
+)
+
+# Starts the computer from the diskette with its real ROMs, and checks that
+# the game comes up.
+rust_test(
+    name = "boot_test",
+    size = "medium",
+    srcs = ["boot_test.rs"],
+    data = [
+        ":oluja_img",
+        "//game:oluja.com",
+        "@tim011_roms//:sys_tim011.bin",
+        "@tim011_roms//:tast_tim011.bin",
+    ],
+    env = {
+        "BOOT_ROM": "$(rootpath @tim011_roms//:sys_tim011.bin)",
+        "KEYBOARD_ROM": "$(rootpath @tim011_roms//:tast_tim011.bin)",
+        "DISK": "$(rootpath :oluja_img)",
+        "GAME": "$(rootpath //game:oluja.com)",
+    },
+    deps = [
+        "//harness",
+        "@tim011_sim//sim",
+    ],
+)

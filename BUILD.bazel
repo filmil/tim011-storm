@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@buildifier_prebuilt//:rules.bzl", "buildifier", "buildifier_test")
+
+# bazel run //:buildifier
+buildifier(
+    name = "buildifier",
+    lint_mode = "fix",
+    mode = "fix",
+)
+
+buildifier_test(
+    name = "buildifier_test",
+    size = "small",
+    lint_mode = "warn",
+    mode = "diff",
+    no_sandbox = True,
+    workspace = "//:MODULE.bazel",
+)
