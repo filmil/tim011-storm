@@ -14,6 +14,9 @@
 	.globl	hud_init
 	.globl	hud_update
 	.globl	text_at
+	.globl	text_at_c
+	.globl	help_show
+	.globl	screen_clear
 
 HUD_ROW = 242
 
@@ -133,6 +136,14 @@ text_list:
 ; Writes the text at HL, up to a 0 byte, from byte column D of the status
 ; line. On return HL is past the 0 byte.
 text_at:
+	ld	c,#HUD_ROW
+	; fall through
+
+; The same from screen row C.
+text_at_c:
+	ld	a,c
+	ld	(ta_row + 1),a
+ta_next:
 	ld	a,(hl)
 	inc	hl
 	or	a
@@ -151,7 +162,7 @@ text_at:
 	add	hl,hl
 	ld	bc,#_font
 	add	hl,bc
-	ld	c,#HUD_ROW
+ta_row:	ld	c,#0
 	ld	e,#8
 3$:	ld	a,d
 	add	a,#0x80
@@ -169,7 +180,109 @@ text_at:
 	pop	hl
 	inc	d
 	inc	d
-	jr	text_at
+	jr	ta_next
+
+; Shows what the game is about and its keys on a clear screen, and waits
+; for a key.
+help_show:
+	call	screen_clear
+	ld	hl,#help_text
+1$:	ld	a,(hl)
+	cp	#0xff
+	jr	z,2$
+	ld	c,a			; the row
+	inc	hl
+	ld	d,(hl)			; the column
+	inc	hl
+	call	text_at_c
+	jr	1$
+2$:	; Keys pressed before, and their repeats, do not count.
+	ld	b,#20
+3$:	push	bc
+	call	help_key
+	pop	bc
+	djnz	3$
+4$:	call	help_key
+	or	a
+	jr	z,4$
+	jp	screen_clear
+
+; A key from the keyboard, or 0.
+help_key:
+	ld	c,#6
+	ld	e,#0xff
+	jp	5
+
+HCOL = 2			; the left column of the help
+KC = 40				; the column of what the keys do
+help_text:
+	.db	8, 59
+	.ascii	"OLUJA"
+	.db	0
+	.db	18, 55
+	.ascii	"THE STORM"
+	.db	0
+	.db	40, HCOL
+	.ascii	"A THUNDERSTORM RAGES OVER THE RUINS ON TOP OF THE WORLD."
+	.db	0
+	.db	52, HCOL
+	.ascii	"YOU START AT THE BOTTOM OF A DEEP, DARK WORLD, WITH ONLY"
+	.db	0
+	.db	62, HCOL
+	.ascii	"A TORCH. CLIMB ALL THE WAY UP."
+	.db	0
+	.db	80, HCOL
+	.ascii	"ON THE WAY, FIND THE TWELVE THUNDER STONES. WITH ALL"
+	.db	0
+	.db	90, HCOL
+	.ascii	"TWELVE, THE GATE TO THE ALTAR ON TOP OPENS."
+	.db	0
+	.db	108, HCOL
+	.ascii	"LIGHTNING SHOWS THE WHOLE WORLD FOR A MOMENT. LOOK WELL:"
+	.db	0
+	.db	118, HCOL
+	.ascii	"THEN THE DARK COMES BACK."
+	.db	0
+	.db	140, HCOL
+	.ascii	"ARROWS OR W A S D"
+	.db	0
+	.db	140, KC
+	.ascii	"WALK, AND CLIMB LADDERS"
+	.db	0
+	.db	152, HCOL
+	.ascii	"SPACE"
+	.db	0
+	.db	152, KC
+	.ascii	"JUMP"
+	.db	0
+	.db	164, HCOL
+	.ascii	"F, M OR RETURN"
+	.db	0
+	.db	164, KC
+	.ascii	"STRIKE"
+	.db	0
+	.db	176, HCOL
+	.ascii	"B"
+	.db	0
+	.db	176, KC
+	.ascii	"BACK WALL ON OR OFF"
+	.db	0
+	.db	188, HCOL
+	.ascii	"H"
+	.db	0
+	.db	188, KC
+	.ascii	"THIS HELP"
+	.db	0
+	.db	200, HCOL
+	.ascii	"ESC"
+	.db	0
+	.db	200, KC
+	.ascii	"QUIT"
+	.db	0
+	.db	224, 45
+	.ascii	"PRESS A KEY TO PLAY"
+	.db	0
+	.db	0xff
 
 hp_text:	.ds	9
 

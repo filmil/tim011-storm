@@ -23,7 +23,9 @@ Put `oluja.img` in the [TIM-011 simulator](https://www.hdlfactory.com/tim-011/si
 or in a FlashFloppy drive on a real TIM-011, and switch the computer on.
 The game starts after the system has loaded, in about 30 seconds.
 
-The arrow keys walk and climb.
+The game opens with a help screen that explains the goal and the keys.
+Press H in the game to see it again.
+The arrow keys walk and climb, and Space jumps.
 
 ## Build it
 
