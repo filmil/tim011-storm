@@ -238,9 +238,14 @@ vf_col:
 1$:	push	bc
 	ld	b,a
 	ld	a,c
-	call	is_solid
+	cp	#T_WALL			; wall on another kind: an edge
+	jr	nz,4$
+	cp	b
+	jr	nz,5$
+4$:	call	is_solid
 	ld	a,b
 	jr	nz,2$			; solid above: no edge
+5$:	ld	a,b
 	call	is_solid
 	ld	a,b
 	jr	z,2$

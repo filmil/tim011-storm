@@ -11,7 +11,7 @@
 //!   alone lets go;
 //! * `k<text>` types the text;
 //! * `shot:<name>` saves OUTDIR/<name>.png and prints the state;
-//! * `w:<symbol>=<hex>` writes a byte at a symbol;
+//! * `w:<symbol>=<hex>` writes a byte at a symbol, `W:` two bytes;
 //! * `m:<symbol>` prints the two bytes at a symbol;
 //! * `p<n>` runs n frames and prints where the time went, by symbol, down
 //!   to 0.1%.
@@ -83,6 +83,11 @@ fn main() {
             r.board.joystick = j;
         } else if let Some(text) = word.strip_prefix('k') {
             r.keys.extend(text.bytes());
+        } else if let Some(rest) = word.strip_prefix("W:") {
+            let (name, value) = rest.split_once('=').expect("W:symbol=word");
+            let value = u16::from_str_radix(value, 16).expect("a hex word");
+            let a = sym(name) as usize;
+            r.board.ram[a..a + 2].copy_from_slice(&value.to_le_bytes());
         } else if let Some(rest) = word.strip_prefix("w:") {
             let (name, value) = rest.split_once('=').expect("w:symbol=byte");
             let value = u8::from_str_radix(value, 16).expect("a hex byte");
