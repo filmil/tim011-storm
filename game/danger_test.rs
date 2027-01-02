@@ -15,6 +15,8 @@ const ATTACK: u8 = 32;
 const A_SIZE: usize = 12;
 const A_X: u16 = 1;
 const A_Y: u16 = 3;
+const A_STATE: usize = 6;
+const A_HP: u16 = 8;
 const A_INDEX: u16 = 9;
 const ACTORS: usize = 6;
 
@@ -226,6 +228,85 @@ fn spikes_hurt_once_in_a_while() {
     // Then it has more than a second to get away.
     g.r.frames(60);
     assert_eq!(usize::from(g.byte("hero_hp")), HP_FULL - 1, "too fast");
+    // And then they hurt again.
+    assert!(g.until(3, |g| usize::from(g.byte("hero_hp")) < HP_FULL - 1));
+}
+
+#[test]
+fn a_spider_takes_two_hits_and_every_fourth_one_heals() {
+    let mut g = Game::start();
+    let (i, e) = g.enemies(enemy::SPIDER)[0];
+    let (x, y) = (e.x as usize, e.y as usize);
+    for (kills, hp, want) in [(2, 3, 3), (3, 3, 4), (3, HP_FULL, HP_FULL)] {
+        g = Game::start();
+        let a = g.syms["kills"] as usize;
+        g.r.board.ram[a] = kills;
+        // The spider is down beside the hero, and waits there.
+        g.put(x, g.floor(x, y));
+        assert!(g.until(5, |g| g.awake(i).is_some()), "it sleeps");
+        let a = g.awake(i).unwrap() as usize;
+        let hero = [g.word("hero_x") + 7, g.word("hero_y") + 1];
+        g.r.board.ram[a + 1..a + 3].copy_from_slice(&hero[0].to_le_bytes());
+        g.r.board.ram[a + 3..a + 5].copy_from_slice(&hero[1].to_le_bytes());
+        g.r.board.ram[a + A_STATE..a + A_STATE + 2].copy_from_slice(&[2, 250]);
+        let dir = g.syms["hero_dir"] as usize;
+        g.r.board.ram[dir] = 0;
+        g.set_hp(hp as u8);
+        assert_eq!(g.r.peek(a as u16 + A_HP), 2);
+        g.r.board.joystick = ATTACK;
+        assert!(g.until(1, |g| g.r.peek(a as u16 + A_HP) == 1), "no hit");
+        g.r.board.joystick = 0;
+        g.r.frames(30);
+        assert!(g.awake(i).is_some(), "one hit beats it");
+        g.r.board.joystick = ATTACK;
+        assert!(g.until(1, |g| g.byte("kills") == kills + 1), "not beaten");
+        assert_eq!(usize::from(g.byte("hero_hp")), want, "after {kills}");
+    }
+}
+
+#[test]
+fn the_knife_does_not_hit_behind_the_hero() {
+    let mut g = Game::start();
+    let (i, e) = g.enemies(enemy::SPIDER)[0];
+    let (x, y) = (e.x as usize, e.y as usize);
+    g.put(x, g.floor(x, y));
+    assert!(g.until(5, |g| g.awake(i).is_some()), "it sleeps");
+    let a = g.awake(i).unwrap() as usize;
+    // It waits just left of the hero, who looks to the right.
+    let at = g.word("hero_x") - 6;
+    g.r.board.ram[a + 1..a + 3].copy_from_slice(&at.to_le_bytes());
+    let at = g.word("hero_y") + 1;
+    g.r.board.ram[a + 3..a + 5].copy_from_slice(&at.to_le_bytes());
+    g.r.board.ram[a + A_STATE..a + A_STATE + 2].copy_from_slice(&[2, 250]);
+    let dir = g.syms["hero_dir"] as usize;
+    g.r.board.ram[dir] = 0;
+    g.r.board.joystick = ATTACK;
+    g.r.frames(60);
+    assert_eq!(g.r.peek(a as u16 + A_HP), 2, "hit from behind");
+}
+
+#[test]
+fn the_hero_shows_at_the_sides_of_the_world() {
+    let mut g = Game::start();
+    let stands = |g: &Game, x: usize, y: usize| {
+        tile::solid(g.w.tile(x, y + 1)) && (0..4).all(|d| g.w.tile(x, y - d) == tile::AIR)
+    };
+    for xs in [WW - 4..WW - 1, 1..4] {
+        let (x, y) = (40..WH - 1)
+            .flat_map(|y| xs.clone().map(move |x| (x, y)))
+            .find(|&(x, y)| stands(&g, x, y))
+            .expect("a floor at the side");
+        g.put(x, y);
+        g.r.frames(50);
+        let sx = usize::from(g.word("hero_x") - g.word("cam_x"));
+        let sy = usize::from(g.word("hero_y") - g.word("cam_y"));
+        let p = g.r.picture();
+        let bright = (sy..sy + 8)
+            .flat_map(|y| p[y * 512 + sx..][..5].iter())
+            .filter(|&&level| level == 3)
+            .count();
+        assert!(bright >= 10, "{bright} bright pixels at column {sx}");
+    }
 }
 
 #[test]
@@ -251,7 +332,11 @@ fn a_dead_hero_wakes_at_the_last_stone() {
         );
         assert_eq!(usize::from(g.byte("hero_hp")), HP_FULL, "not well");
     };
+    // What is beaten stays beaten after a death.
+    let beaten = g.syms["beaten"];
+    g.r.board.ram[beaten as usize] = 1;
     die(&mut g);
+    assert_eq!(g.r.peek(beaten), 1, "a beaten enemy is back");
     assert_eq!((g.word("hero_x"), g.word("hero_y")), start, "not the start");
     // A stone makes the hero well, and is where it wakes from then on.
     let stone = g.w.placed.iter().find(|p| p.kind == place::STONE).unwrap();

@@ -29,6 +29,7 @@
 	.globl	hero_revive
 	.globl	hero_dead
 	.globl	strike
+	.globl	STRIKE_OUT
 	.globl	redraw
 	.globl	room_here
 	.globl	sound_ouch
@@ -563,7 +564,7 @@ pictures:
 	jr	z,1$
 	ld	b,#S_HERO_WALK2_R
 1$:	ld	a,(strike)
-	cp	#7
+	cp	#STRIKE_OUT
 	jr	c,2$
 	ld	b,#S_HERO_ATTACK_R
 2$:	ld	a,(hero_hurt)

@@ -157,8 +157,8 @@ up.
 Those near the hero are awake, six at most.
 The others do not move, and cost no time.
 
-The knife reaches 12 pixels before the hero.
-It is out for five frames, and can strike again after twelve.
+The knife reaches eight pixels before the hero, and not behind it.
+It is out for six frames, and can strike again after thirteen.
 
 ## What comes next
 

@@ -389,8 +389,8 @@ fn the_game_can_be_won() {
     p.r.frames(60);
     p.r.keys.push_back(b'Q');
     p.r.frames(40);
-    let all = ["stones", "won", "gate_open", "minutes", "kills"].map(|n| p.byte(n));
-    assert_eq!(all, [0; 5], "not a new game");
+    let all = ["stones", "won", "gate_open", "minutes", "kills", "deaths"].map(|n| p.byte(n));
+    assert_eq!(all, [0; 6], "not a new game");
     let start = (i32::from(w.start.0), i32::from(w.start.1));
     assert_eq!(p.tile(), start, "the hero is not at the start");
     let frame = p.word("frame");

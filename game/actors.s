@@ -38,6 +38,8 @@
 	.globl	beaten
 	.globl	kills
 	.globl	strike
+	.globl	strike_update
+	.globl	STRIKE_OUT
 
 K_FIRE = 0x20
 ACTORS = 6			; awake at once
@@ -62,11 +64,11 @@ WIDTH = 7			; all three are 7 pixels wide
 ; The strike: frames from the start to the next one, and the last frame in
 ; which the knife is out.
 STRIKE = 12
-STRIKE_OUT = 7
+STRIKE_OUT == 7
 
 ; The light is at most this far from the hero, with an enemy beside it.
-NEAR_X = 72
-NEAR_Y = 52
+NEAR_X = 60
+NEAR_Y = 44
 
 	.area	_DATA
 strike:		.ds	1
@@ -105,7 +107,6 @@ actors_sleep:
 	ret
 
 actors_update:
-	call	strike_update
 	call	wake
 	ld	ix,#actors
 	ld	b,#ACTORS
@@ -324,6 +325,13 @@ move:
 	jp	spider
 
 rat:
+	; One of two pictures.
+	ld	a,(frame)
+	and	#4
+	rrca
+	add	a,#S_RAT1_R
+	add	a,A_DIR(ix)
+	ld	A_SPRITE(ix),a
 	; The pixel before its nose, and the floor under it.
 	call	ahead
 	push	hl
@@ -341,15 +349,7 @@ rat:
 	call	px_flags
 	and	#TF_SOLID | TF_PLAT | TF_CLIMB
 	jr	z,turn
-	call	step
-	; Two pictures, and faster on a floor with the hero.
-	ld	a,(frame)
-	and	#4
-	rrca
-	add	a,#S_RAT1_R
-	add	a,A_DIR(ix)
-	ld	A_SPRITE(ix),a
-	ret
+	jr	step
 turn:
 	ld	a,A_DIR(ix)
 	xor	#1
@@ -391,8 +391,10 @@ bat:
 	inc	de
 	call	px_flags
 	and	#TF_SOLID
+	push	af
 	call	nz,turn
-	call	step
+	pop	af
+	call	z,step
 	; Now and then it turns to the hero.
 	inc	A_TIMER(ix)
 	ld	a,A_TIMER(ix)
@@ -446,8 +448,8 @@ bat:
 	ld	A_SPRITE(ix),a
 	ret
 
-; NZ when the tile A pixels under the top of the actor is solid, at its
-; middle. DE = its row.
+; NZ when a tile A pixels under the top of the actor is solid, at its left
+; or at its right. DE = its row.
 beside:
 	ld	l,A_Y(ix)
 	ld	h,A_Y + 1(ix)
@@ -460,12 +462,18 @@ beside:
 	ex	de,hl
 	ld	l,A_X(ix)
 	ld	h,A_X + 1(ix)
-	inc	hl
-	inc	hl
-	inc	hl
+	push	hl
+	push	de
 	call	px_flags
 	pop	de
+	pop	hl
 	and	#TF_SOLID
+	jr	nz,1$
+	ld	bc,#WIDTH - 1
+	add	hl,bc
+	call	px_flags
+	and	#TF_SOLID
+1$:	pop	de
 	ret
 
 spider:
@@ -548,6 +556,7 @@ strike_update:
 	ret	z
 	ld	a,#STRIKE
 	ld	(strike),a
+	ld	(redraw),a
 	jp	sound_strike
 
 ; The actor IX and the hero: a hit with the knife, or a bite.
@@ -579,20 +588,21 @@ meet:
 	ld	a,A_BLINK(ix)
 	or	a
 	ret	nz
-	; The reach of the knife: 12 pixels before the hero.
+	; The reach of the knife: up to 13 pixels before the left of the hero, and
+	; not behind it.
 	push	hl
-	ld	de,#7
+	ld	de,#2
 	ld	a,(hero_dir)
 	or	a
 	jr	z,1$
-	ld	de,#16
+	ld	de,#15
 1$:	add	hl,de
 	ld	a,h
 	or	a
 	ld	a,l
 	pop	hl
 	jr	nz,mt_bite
-	cp	#21
+	cp	#16
 	jr	nc,mt_bite
 	; A hit.
 	dec	A_HP(ix)
@@ -632,8 +642,9 @@ mt_bite:
 	cp	#8
 	ret	nc
 mt_row:	ld	a,#0
-	cp	#3
-	ret	c
+	sub	#3
+	cp	#10			; -3 .. 6 rows under its top
+	ret	nc
 	jp	hero_hit
 
 ; Makes the awake enemies near the light and the knife ready to be drawn.
