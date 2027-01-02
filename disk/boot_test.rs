@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Starts the TIM-011 from the game's diskette, with the real boot ROM,
-//! keyboard ROM and system, and checks that the game comes up by itself.
+//! Starts the TIM-011 from the game's diskette, with the free boot ROM and
+//! keyboard ROM and the system of the diskette, and checks that the game
+//! comes up by itself.
 //! Its help must be on the screen, and after a key its status line, as the
 //! game draws them when it runs alone in the harness.
 

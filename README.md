@@ -65,5 +65,5 @@ support, from the [TIM-011 resources](https://blog.8bitchip.info/tim011-resource
 with the game added.
 That diskette is not ours, and its license is not known.
 See `third_party/tim011_boot_floppy/LICENSE`.
-The test that starts the diskette downloads the ROMs of the computer from
-the same place.
+The test that starts the diskette uses the free ROMs of
+[tim011-rom](https://github.com/filmil/tim011-rom).

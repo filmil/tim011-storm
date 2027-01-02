@@ -16,7 +16,7 @@ genrule(
     tools = ["//tools:mkboot"],
 )
 
-# Starts the computer from the diskette with its real ROMs, and checks that
+# Starts the computer from the diskette with the free ROMs, and checks that
 # the game comes up.
 rust_test(
     name = "boot_test",
@@ -25,12 +25,12 @@ rust_test(
     data = [
         ":oluja_img",
         "//game:oluja.com",
-        "@tim011_roms//:sys_tim011.bin",
-        "@tim011_roms//:tast_tim011.bin",
+        "//third_party/tim011_rom:boot.bin",
+        "//third_party/tim011_rom:keyboard.bin",
     ],
     env = {
-        "BOOT_ROM": "$(rootpath @tim011_roms//:sys_tim011.bin)",
-        "KEYBOARD_ROM": "$(rootpath @tim011_roms//:tast_tim011.bin)",
+        "BOOT_ROM": "$(rootpath //third_party/tim011_rom:boot.bin)",
+        "KEYBOARD_ROM": "$(rootpath //third_party/tim011_rom:keyboard.bin)",
         "DISK": "$(rootpath :oluja_img)",
         "GAME": "$(rootpath //game:oluja.com)",
     },

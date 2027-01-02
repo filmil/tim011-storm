@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["LICENSE"])
+
+alias(
+    name = "boot.bin",
+    actual = "@tim011_boot_rom//file",
+)
+
+alias(
+    name = "keyboard.bin",
+    actual = "@tim011_keyboard_rom//file",
+)
