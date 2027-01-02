@@ -12,6 +12,9 @@ The game is written in HD64180 assembly and runs at 25 frames a second.
 
 ## Play it
 
+The help shows the version of a release.
+Other builds say "NOT A RELEASE" there.
+
 Each release has two files:
 
 | File | What it is |

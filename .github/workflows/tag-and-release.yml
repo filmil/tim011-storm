@@ -29,6 +29,17 @@ jobs:
           # The version is counted from the tags and commits.
           fetch-depth: 0
 
+      # Only calculates, so that the game can show its version. The tag comes
+      # after the tests.
+      - name: Find the next version
+        id: next
+        uses: mathieudutour/github-tag-action@v6.2
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          release_branches: main
+          default_bump: false
+          dry_run: true
+
       - name: Setup bazel
         uses: bazel-contrib/setup-bazel@0.19.0
         with:
@@ -48,12 +59,16 @@ jobs:
             https://github.com/filmil/tim011-sim
 
       - name: Test
-        run: bazel test //...
+        env:
+          VERSION: ${{ steps.next.outputs.new_version }}
+        run: bazel test "--//build:version=${VERSION}" //...
 
       - name: Build the release
+        env:
+          VERSION: ${{ steps.next.outputs.new_version }}
         run: |
           set -o errexit -o nounset -o pipefail
-          bazel build //game:oluja //disk:oluja_img
+          bazel build "--//build:version=${VERSION}" //game:oluja //disk:oluja_img
           mkdir -p dist
           cp bazel-bin/game/oluja.com dist/oluja.com
           cp bazel-bin/disk/oluja.img dist/oluja.img

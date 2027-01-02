@@ -23,7 +23,18 @@ z80_com(
         "sound.s",
         "//gen:world.s",
     ],
-    incs = ["//gen:world.inc"],
+    incs = [
+        "//gen:world.inc",
+        ":version.inc",
+    ],
+)
+
+# What the help says about the version.
+genrule(
+    name = "version_inc",
+    srcs = ["//build:version"],
+    outs = ["version.inc"],
+    cmd = """v=$$(cat $<); echo "	.ascii	\\"$${v:+VERSION }$${v:-NOT A RELEASE}\\"" > $@""",
 )
 
 # Plays the game on the harness.
@@ -34,10 +45,12 @@ rust_test(
     data = [
         ":oluja.com",
         ":oluja.map",
+        "//build:version",
     ],
     env = {
         "GAME": "$(rootpath :oluja.com)",
         "MAP": "$(rootpath :oluja.map)",
+        "VERSION": "$(rootpath //build:version)",
     },
     deps = ["//harness"],
 )

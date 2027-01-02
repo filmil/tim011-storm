@@ -66,6 +66,24 @@ fn the_help_comes_first() {
 }
 
 #[test]
+fn the_help_says_which_version_this_is() {
+    let version = fs::read_to_string(env::var("VERSION").unwrap()).unwrap();
+    let want = match version.as_str() {
+        "" => "NOT A RELEASE".to_string(),
+        v => format!("VERSION {v}"),
+    };
+    let program = fs::read(env::var("GAME").unwrap()).unwrap();
+    assert!(
+        program.windows(want.len()).any(|w| w == want.as_bytes()),
+        "the program does not have {want:?}"
+    );
+    let mut r = Runner::new(&program);
+    r.frames(100);
+    // It is in the last text row.
+    assert!(r.picture()[248 * 512..].iter().any(|&p| p != 0));
+}
+
+#[test]
 fn up_near_a_ladder_moves_onto_it() {
     let mut g = Game::start();
     g.hold(RIGHT, 14);
