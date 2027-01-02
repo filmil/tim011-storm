@@ -69,8 +69,8 @@ fn the_help_comes_first() {
 fn the_help_says_which_version_this_is() {
     let version = fs::read_to_string(env::var("VERSION").unwrap()).unwrap();
     let want = match version.as_str() {
-        "" => "NOT A RELEASE".to_string(),
-        v => format!("VERSION {v}"),
+        "" => "NOT A RELEASE\0".to_string(),
+        v => format!("VERSION {v}\0"),
     };
     let program = fs::read(env::var("GAME").unwrap()).unwrap();
     assert!(

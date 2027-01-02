@@ -41,6 +41,10 @@ jobs:
       - name: Test
         run: bazel test //...
 
+      # As the release workflow does it, with a number that uses more digits.
+      - name: Test with a version
+        run: bazel test --//build:version=1.20.3 //...
+
       # The game and its diskette, to try a change without building it.
       - name: Upload the game
         uses: actions/upload-artifact@v4
