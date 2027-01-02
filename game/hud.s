@@ -403,8 +403,8 @@ end_text:
 	.db	150, 14
 	.ascii	"MINUTES OF PLAY:"
 	.db	0
-	.db	200, 39
-	.ascii	"PRESS A KEY TO PLAY AGAIN"
+	.db	200, 53
+	.ascii	"PRESS A KEY"
 	.db	0
 	.db	0xff
 

@@ -136,9 +136,9 @@ loop:
 	or	a
 	jr	nz,the_end
 	call	camera_follow
+	call	glow_move		; before a flash covers the screen
 	call	flash_update
 	call	window_place
-	call	glow_move
 	call	render_window
 	call	glow_paint
 	call	hud_update

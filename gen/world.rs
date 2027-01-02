@@ -996,7 +996,7 @@ pub fn generate(seed: u64) -> World {
     for region in (0..REGIONS).rev() {
         // The first stone is near the start.
         let near = if region == REGIONS - 1 { 5 } else { usize::MAX };
-        let exit = |x: usize| region > 0 || (x != altar_x && x != altar_x + 1);
+        let exit = |x: usize| region > 0 || !(altar_x - 1..=altar_x + 2).contains(&x);
         let plan = (0..200_000)
             .find_map(|_| plan_region(&mut rng, region, from, near, exit))
             .expect("a plan of the region");
@@ -1052,9 +1052,7 @@ pub fn generate(seed: u64) -> World {
     }
     // No ruins beside the altar: from a roof one could jump over the gate.
     for x in [altar_x - 1, altar_x + 2] {
-        if x != shaft {
-            chunks[idx(x, SURFACE_ROW)] = surface_plain[0];
-        }
+        chunks[idx(x, SURFACE_ROW)] = surface_plain[0];
     }
     chunks[idx(altar_x, SURFACE_ROW)] = altar_first;
     chunks[idx(altar_x + 1, SURFACE_ROW)] = altar_first + 1;

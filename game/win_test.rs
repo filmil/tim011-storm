@@ -18,7 +18,7 @@ const DOWN: u8 = 4;
 const UP: u8 = 8;
 const JUMP: u8 = 16;
 
-/// The state of the hero on the ground, in hero.s.
+/// States of the hero, in hero.s: in the air, and on a ladder or a rope.
 const ST_AIR: u8 = 1;
 const ST_CLIMB: u8 = 2;
 
@@ -140,7 +140,8 @@ impl Player {
                 self.frames += 1;
                 if self.byte("flash_on") == 0 {
                     self.dark += 1;
-                    let took = self.r.cycles - begin;
+                    // The game waits for the end of a shorter frame.
+                    let took = (self.r.cycles - begin).max(FRAME * 2);
                     self.slow += u32::from(took > FRAME * 2);
                     self.states += took;
                     self.longest = self.longest.max(took);
@@ -372,6 +373,7 @@ fn the_game_can_be_won() {
     // at once. On the whole the game must run at 22 frames a second or more.
     let states = p.states / u64::from(p.dark);
     assert!(states < FRAME * 50 / 22, "{states} states a frame");
+    p.r.board.joystick = 0;
     p.r.frames(20);
     p.shot("end");
     // A key starts a new game.
@@ -380,5 +382,11 @@ fn the_game_can_be_won() {
     p.r.frames(60);
     p.r.keys.push_back(b'Q');
     p.r.frames(40);
-    assert_eq!((p.byte("stones"), p.byte("won")), (0, 0), "not a new game");
+    let all = ["stones", "won", "gate_open", "minutes"].map(|n| p.byte(n));
+    assert_eq!(all, [0; 4], "not a new game");
+    let start = (i32::from(w.start.0), i32::from(w.start.1));
+    assert_eq!(p.tile(), start, "the hero is not at the start");
+    let frame = p.word("frame");
+    p.tick(0);
+    assert!(p.word("frame") > frame, "the new game does not run");
 }

@@ -43,9 +43,15 @@ impl Game {
         (self.word("hero_x"), self.word("hero_y"))
     }
 
-    /// Puts the hero on the floor of tile row `y`, at pixel `x`.
+    /// Puts the hero on the floor of tile row `y`, at pixel `x`, and the
+    /// camera with it.
     fn put(&mut self, x: usize, y: usize) {
-        let at = [("hero_x", x), ("hero_y", y * 8)];
+        let at = [
+            ("hero_x", x),
+            ("hero_y", y * 8),
+            ("cam_x", x.saturating_sub(256) / 4 * 4),
+            ("cam_y", (y * 8).saturating_sub(116)),
+        ];
         for (name, v) in at {
             let a = self.syms[name] as usize;
             self.r.board.ram[a..a + 2].copy_from_slice(&(v as u16).to_le_bytes());
@@ -127,6 +133,10 @@ fn up_near_a_ladder_moves_onto_it() {
     let (hx, hy) = g.hero();
     assert_eq!(hx as usize, middle, "not in the middle of the ladder");
     assert!((hy as usize) < (y + 2) * 8, "y {hy}: not climbing");
+    // Two pixels in a game frame, which is two 50 Hz frames.
+    g.hold(UP, 8);
+    let up = hy - g.hero().1;
+    assert!((6..=10).contains(&up), "climbed {up} pixels in 4 frames");
 }
 
 #[test]
@@ -227,4 +237,112 @@ fn the_arrow_keys_move_the_hero() {
     g.r.frames(10);
     let (x2, _) = g.hero();
     assert!(x2 < x1, "left: x {x1} to {x2}");
+}
+
+/// The bytes of a tile on the screen, at its place in the world.
+fn on_screen(g: &Game, (x, y): (usize, usize)) -> Vec<u8> {
+    let (cx, cy) = (g.word("cam_x") as usize, g.word("cam_y") as usize);
+    let p = g.r.picture();
+    (0..8)
+        .flat_map(|r| p[(y * 8 + r - cy) * 512 + x * 8 - cx..][..8].to_vec())
+        .collect()
+}
+
+#[test]
+fn a_torch_stays_lit_behind_the_hero() {
+    let w = world::generate(world::SEED);
+    // A torch, and a room beside it to walk away to.
+    let torch = (world::SURFACE_ROW * 8 + 8..WH)
+        .flat_map(|y| (16..WW - 24).map(move |x| (x, y)))
+        .find(|&(x, y)| {
+            let floor = |x| tile::solid(w.tile(x, y / 8 * 8 + 7));
+            w.tile(x, y) == tile::TORCH
+                && (x..x + 16).all(|x| floor(x) && w.tile(x, y / 8 * 8 + 6) == tile::AIR)
+        })
+        .expect("a torch");
+    let stand = torch.1 / 8 * 8 + 6;
+    let mut g = Game::start();
+    // From the next room it is dark: the hero was not there.
+    let beside = (torch.0 + 15) * 8;
+    g.put(beside, stand);
+    assert!(on_screen(&g, torch).iter().all(|&p| p == 0), "lit too soon");
+    g.put(torch.0 * 8, stand);
+    g.put(beside, stand);
+    let lit = on_screen(&g, torch);
+    assert!(lit.contains(&3), "the torch is dark");
+    // The camera moves, and nothing stays behind at the old place.
+    g.hold(RIGHT, 30);
+    assert_eq!(on_screen(&g, torch), lit, "not there after a scroll");
+    let (cx, cy) = (g.word("cam_x") as usize, g.word("cam_y") as usize);
+    let p = g.r.picture();
+    for x in cx..torch.0 * 8 + 64 {
+        for y in torch.1 * 8..torch.1 * 8 + 8 {
+            let here = (torch.0 * 8..torch.0 * 8 + 8).contains(&x);
+            let other = w.tile(x / 8, y / 8) == tile::TORCH;
+            let level = p[(y - cy) * 512 + x - cx];
+            assert!(here || other || level == 0, "left behind at {x}, {y}");
+        }
+    }
+}
+
+#[test]
+fn a_torch_does_not_cover_the_hero() {
+    let w = world::generate(world::SEED);
+    let (x, y) = (24..WH)
+        .flat_map(|y| (16..WW - 24).map(move |x| (x, y)))
+        .find(|&(x, y)| {
+            w.tile(x, y) == tile::TORCH
+                && y % 8 == 3
+                && (1..=3).all(|d| w.tile(x, y + d) == tile::AIR)
+                && w.tile(x, y - 1) == tile::AIR
+                && w.tile(x, y - 2) == tile::AIR
+                && tile::solid(w.tile(x, y + 4))
+        })
+        .expect("a torch over a floor");
+    let mut g = Game::start();
+    g.put(x * 8 + 2, y + 3);
+    // The hero falls past the torch. In the air its arms are four bright
+    // pixels, three rows under its top. They must show in every frame in
+    // which they pass the torch, looked at when the frame is done.
+    let a = g.syms["hero_y"] as usize;
+    g.r.board.ram[a..a + 2].copy_from_slice(&(y as u16 * 8 - 8).to_le_bytes());
+    let mut passed = 0;
+    for _ in 0..16 {
+        let frame = g.word("frame");
+        while g.word("frame") == frame {
+            g.r.run(500);
+        }
+        let (hx, hy) = (g.hero().0 as usize, g.hero().1 as usize);
+        let (cx, cy) = (g.word("cam_x") as usize, g.word("cam_y") as usize);
+        if (y * 8..y * 8 + 8).contains(&(hy + 3)) {
+            let arms = &g.r.picture()[(hy + 3 - cy) * 512 + hx - cx..][..4];
+            assert_eq!(arms, [3; 4], "the torch covers the hero at {hy}");
+            passed += 1;
+        }
+    }
+    assert!(passed >= 2, "the hero did not pass the torch");
+}
+
+#[test]
+fn the_closed_gate_stops_the_hero() {
+    let w = world::generate(world::SEED);
+    let altar = w
+        .placed
+        .iter()
+        .find(|p| p.kind == world::place::ALTAR)
+        .unwrap();
+    let y = world::SURFACE_ROW * 8 + 6;
+    let gate = (0..altar.x as usize)
+        .rev()
+        .find(|&x| w.tile(x, y) == tile::GATE)
+        .expect("a gate");
+    let mut g = Game::start();
+    g.put((gate - 2) * 8, y);
+    g.hold(RIGHT, 60);
+    assert_eq!(g.hero().0 as usize, gate * 8 - 4, "not stopped by the gate");
+    // Open, it lets the hero to the altar, and that is the end.
+    let a = g.syms["gate_open"] as usize;
+    g.r.board.ram[a] = 1;
+    g.hold(RIGHT, 40);
+    assert_eq!(g.r.peek(g.syms["won"]), 1, "the altar is not the end");
 }

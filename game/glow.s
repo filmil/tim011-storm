@@ -17,6 +17,8 @@
 	.globl	gfx_base
 	.globl	cam_x
 	.globl	cam_y
+	.globl	win_cc
+	.globl	win_cr
 
 	.globl	glow_dirty
 	.globl	glow_reset
@@ -71,7 +73,7 @@ glow_move:
 	ld	a,(glow_dirty)
 	or	a
 	ret	z
-	jr	glow_build
+	jr	glow_build		; what goes now is a stone in the light
 1$:	; Black over the old places.
 	ld	a,(glow_n)
 	or	a
@@ -120,7 +122,7 @@ gb_row:
 	ld	a,(gb_cy)
 	cp	#WORLD_CH
 	ret	nc
-	; DE = the map row, 64 a row; BC = the row of rooms, 32 a row.
+	; DE = the chunk in the map, 64 a row; HL = the room, 32 a row.
 	ld	l,a
 	ld	h,#0
 	add	hl,hl
@@ -259,6 +261,19 @@ glow_paint:
 	ld	iy,#glow_list
 gp_one:
 	push	af
+	; Not over the hero: beside it, in the full light, render.s has drawn
+	; the tile already. The hero is in the middle of the light.
+	ld	a,(win_cc)
+	sub	0(iy)
+	add	a,#2
+	cp	#6			; 2 columns left of it to 3 right
+	jr	nc,2$
+	ld	a,(win_cr)
+	sub	1(iy)
+	add	a,#5
+	cp	#18			; the 8 rows of each, and a few more
+	jr	c,gp_next
+2$:
 	; The picture of its kind, in the full pictures of the first theme.
 	ld	a,2(iy)
 	add	a,a
@@ -284,6 +299,7 @@ gp_one:
 	inc	c
 	dec	d
 	jr	nz,1$
+gp_next:
 	ld	de,#3
 	add	iy,de
 	pop	af
