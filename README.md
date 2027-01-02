@@ -29,6 +29,9 @@ The game starts after the system has loaded, in about 30 seconds.
 The game opens with a help screen that explains the goal and the keys.
 Press H in the game to see it again.
 The arrow keys walk and climb, and Space jumps.
+M shows a map of the rooms you have seen.
+The arrow on the status line shows the way to the next stone.
+There are no enemies yet.
 
 ## Build it
 

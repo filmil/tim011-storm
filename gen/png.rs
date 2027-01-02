@@ -62,7 +62,9 @@ pub fn map(w: &World) -> Vec<u8> {
         for x in 0..WW {
             let t = w.tile(x, y);
             let c: [u8; 3] = match t {
-                tile::AIR | tile::DECOR1 | tile::DECOR2 => [8, 8, 12],
+                tile::AIR => [8, 8, 12],
+                tile::TORCH => [255, 150, 40],
+                tile::STONE => [120, 230, 255],
                 tile::PLAT => [150, 110, 60],
                 tile::LADDER | tile::ROPE => [220, 220, 130],
                 tile::SPIKES | tile::HAZARD => [220, 60, 60],
@@ -79,7 +81,6 @@ pub fn map(w: &World) -> Vec<u8> {
         let c = match p.kind {
             place::STONE => [120, 230, 255],
             place::GUARDIAN => [255, 0, 255],
-            place::WEAPON => [255, 255, 255],
             place::START => [255, 60, 60],
             _ => [255, 240, 120],
         };

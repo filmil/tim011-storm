@@ -5,6 +5,7 @@ A small hero with a torch climbs from the bottom of a deep dark world to the
 ruins on top, where a thunderstorm rages.
 On the way the hero collects the twelve thunder stones.
 With all twelve, the gate to the altar on the surface opens.
+The game is won at the altar.
 
 This file states how the game draws fast enough, how the world fits in
 memory, and how the parts fit together.
@@ -65,33 +66,52 @@ A smaller light is also a cheaper frame.
 
 ## The world
 
-The world is 512 by 512 tiles of 8 by 8 pixels: 8 screens wide and 18
-high.
-It is stored as a map of 64 by 64 chunks, one byte each, and up to 256
-chunk templates of 8 by 8 tiles, four bits a tile.
-That is 12 KB for about 140 screens.
+The world is 192 by 256 tiles of 8 by 8 pixels: three screens wide and
+about nine high.
+It is stored as a map of chunks, one byte each, and up to 256 chunk
+templates of 8 by 8 tiles, four bits a tile.
+A room is a chunk.
 Floors and walls are one tile thick, so about four floors fit on a screen.
-The start is at the bottom, in the mines; above them come the cisterns, the
-catacombs and the ruins under the sky.
-Lightning is brighter and more frequent nearer the top.
+The world has about 230 rooms; the rest is rock.
+
+It has four regions, each three screens wide and two high: the mines at the
+bottom, then the cisterns, the catacombs and the ruins under the sky.
+The start is at the bottom, and the altar is in the middle of the surface.
+
+One must be able to find the way.
+So the generator, `//gen`, plans each region like this:
+
+* One main way goes from its bottom to its top, 24 to 34 rooms long.
+* Three halls of 4 by 2 chunks hold the stones, and later their guardians.
+* A side way of at most three rooms leads from the main way to each hall.
+* There is no dead end without a stone.
+* The first stone is at most five rooms and its hall from the start.
 
 Each template has standard openings: a door three tiles high in the middle
 of a side wall, and a ladder shaft at the top or the bottom.
 Chunks that share an edge therefore always join.
-The generator, `//gen`, lays a maze over the chunk map, picks a template for
-each chunk whose openings match, and checks that every stone and the altar
-can be reached from the start.
-
-Twelve halls of 4 by 2 chunks hold the stones and their guardians.
-The surface has ruins under the open sky.
+The generator picks a template for each room whose openings match, and its
+tests check that the hero can reach every stone, and cannot pass the gate.
 
 Enemies and small items come from spawn points in the templates.
 A hash of the chunk position and its depth decides what appears there.
 A bit per chunk records that its enemies were beaten or its item taken.
-Weapons and the stones are placed by the generator in a list.
+The stones are placed by the generator in a list.
 
 Four themes give the regions their look: ruins, catacombs, cisterns and
 mines.
+
+## Finding the way
+
+* The status line shows an arrow: how to leave this room for the nearest
+  stone, and for the altar when the gate is open.
+  A search over the rooms works the arrows out for all rooms when a stone is
+  taken.
+* Every room has a torch on its wall.
+  It lights when the hero comes, and is seen in the dark from then on.
+  The stones glow in the dark too, and are seen from far away.
+* M shows a map of the rooms that the hero has seen.
+* Lightning strikes a second after a stone is taken.
 
 ## Language
 

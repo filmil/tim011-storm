@@ -19,6 +19,9 @@ pub const FRAME: u64 = CLOCK_HZ / 50;
 /// Where the BDOS seems to be. CP/M programs read this from 0006h.
 pub const BDOS: u16 = 0xd406;
 
+/// Where the harness puts a few instructions that run before the program.
+const SETUP: u16 = 0x80;
+
 /// The pictures of the screen are 512 by 256 levels.
 pub const WIDTH: usize = 512;
 pub const HEIGHT: usize = 256;
@@ -105,8 +108,12 @@ impl Runner {
         // JP BDOS at 0005h, as CP/M has it.
         ram[5] = 0xc3;
         ram[6..8].copy_from_slice(&BDOS.to_le_bytes());
+        // The boot ROM of the computer sets the wait states: one for the
+        // memory and three for I/O. LD A,6Ch; OUT0 (DCNTL),A; JP 100h.
+        let setup = [0x3e, 0x6c, 0xed, 0x39, 0x32, 0xc3, 0x00, 0x01];
+        ram[SETUP as usize..][..setup.len()].copy_from_slice(&setup);
         let mut cpu = Z180::new();
-        cpu.pc = 0x100;
+        cpu.pc = SETUP;
         cpu.sp = BDOS - 6;
         Runner {
             cpu,

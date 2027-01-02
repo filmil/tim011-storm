@@ -21,6 +21,7 @@
 	.globl	hero_y
 	.globl	hero_dir
 	.globl	hero_sprite
+	.globl	hero_state
 	.globl	hero_hp
 	.globl	hero_hurt
 	.globl	px_flags
@@ -33,7 +34,7 @@ K_JUMP = 0x10
 K_FIRE = 0x20
 
 GRAVITY = 6
-JUMP_V = 56
+JUMP_V = 62			; 18 pixels up: over a block two tiles high
 MAX_FALL = 64
 HP_FULL = 8
 
@@ -75,6 +76,12 @@ hero_init:
 	ld	(hero_hp),a
 	ld	a,#ST_AIR
 	ld	(hero_state),a
+	xor	a
+	ld	(hero_vy),a
+	ld	(hero_sub),a
+	ld	(hero_dir),a
+	ld	(hero_hurt),a
+	ld	(air_dx),a
 	ret
 
 ; The flags of the tile under world pixel HL, DE in A (the kind in C).
@@ -222,7 +229,16 @@ hero_update:
 	ld	(jump_latch),a
 2$:	ld	a,(hero_state)
 	cp	#ST_CLIMB
-	jp	z,climb
+	jr	nz,6$
+	call	climb			; two pixels a frame, as on the ground
+	ld	a,(hero_state)
+	cp	#ST_CLIMB
+	ret	nz
+	ld	a,(keys)
+	and	#K_LEFT | K_RIGHT | K_JUMP
+	ret	nz
+	jp	climb
+6$:
 	call	walk
 	; Onto a ladder or a rope.
 	ld	a,(keys)

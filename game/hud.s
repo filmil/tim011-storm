@@ -1,6 +1,7 @@
 ; SPDX-License-Identifier: Apache-2.0
 ;
-; The status line under the play area: health, depth, stones.
+; The status line under the play area: height, stones, and the way to the
+; next one. Also the pages of text: the help and the end.
 
 	.module hud
 	.hd64
@@ -10,12 +11,19 @@
 	.globl	hero_hp
 	.globl	hero_y
 	.globl	stones
+	.globl	room_here
+	.globl	gate_open
+	.globl	minutes
 
 	.globl	hud_init
 	.globl	hud_update
 	.globl	text_at
 	.globl	text_at_c
 	.globl	help_show
+	.globl	end_show
+	.globl	text_page
+	.globl	key_wait
+	.globl	shown_way
 	.globl	screen_clear
 
 HUD_ROW = 242
@@ -24,7 +32,7 @@ HUD_ROW = 242
 shown_hp:	.ds	1
 shown_depth:	.ds	2
 shown_stones:	.ds	1
-stones:		.ds	1
+shown_way:	.ds	1		; the gate and the way shown
 digits:		.ds	4
 
 	.area	_CODE
@@ -35,6 +43,7 @@ hud_init:
 	ld	a,#0xff
 	ld	(shown_hp),a
 	ld	(shown_stones),a
+	ld	(shown_way),a
 	ld	(shown_depth + 1),a
 	; fall through
 
@@ -84,9 +93,10 @@ hud_update:
 	ld	(shown_depth),hl
 	call	number
 	ld	hl,#digits
-	ld	d,#38
+	ld	d,#40
 	call	text_at
-5$:	ld	a,(stones)
+5$:	call	way_update
+	ld	a,(stones)
 	ld	hl,#shown_stones
 	cp	(hl)
 	ret	z
@@ -95,8 +105,58 @@ hud_update:
 	ld	h,#0
 	call	number
 	ld	hl,#digits + 1
-	ld	d,#70
+	ld	d,#72
 	jp	text_at
+
+; The arrow: which way to leave this room for the nearest stone, or for the
+; altar when the gate is open.
+way_update:
+	ld	hl,(room_here)
+	ld	a,h
+	or	l
+	ret	z			; the first frame has no room yet
+	ld	a,(gate_open)
+	rrca				; bit 7
+	ld	b,a
+	ld	a,(hl)
+	and	#7
+	or	b
+	ld	hl,#shown_way
+	cp	(hl)
+	ret	z
+	ld	(hl),a
+	push	af
+	rlca
+	ld	hl,#way_stone
+	jr	nc,1$
+	ld	hl,#way_altar
+1$:	ld	d,#WAY_COL
+	call	text_at
+	pop	af
+	and	#7
+	ld	hl,#way_arrows
+	add	a,l
+	ld	l,a
+	jr	nc,2$
+	inc	h
+2$:	ld	a,(hl)
+	ld	hl,#digits
+	ld	(hl),a
+	inc	hl
+	ld	(hl),#0
+	dec	hl
+	ld	d,#WAY_COL + 22
+	jp	text_at
+
+WAY_COL = 94
+way_stone:
+	.ascii	"NEXT STONE"
+	.db	0
+way_altar:
+	.ascii	"THE ALTAR "
+	.db	0
+way_arrows:				; none, left, right, up, down, here
+	.ascii	" <>&%@"
 
 ; Writes HL as three digits, with a 0 byte after them, at digits.
 number:
@@ -187,16 +247,53 @@ ta_row:	ld	c,#0
 help_show:
 	call	screen_clear
 	ld	hl,#help_text
-1$:	ld	a,(hl)
+	call	text_page
+	call	key_wait
+	jp	screen_clear
+
+; Shows the end of the game, and waits for a key.
+end_show:
+	call	screen_clear
+	ld	hl,#end_text
+	call	text_page
+	ld	a,(minutes)
+	ld	l,a
+	ld	h,#0
+	call	number
+	ld	hl,#digits
+	ld	d,#48
+	ld	c,#150
+	call	text_at_c
+	; A game ends with keys held: wait a while first.
+	ld	b,#100
+1$:	push	bc
+	call	help_key
+	ld	hl,#3000
+2$:	dec	hl
+	ld	a,h
+	or	l
+	jr	nz,2$
+	pop	bc
+	djnz	1$
+	call	key_wait
+	jp	screen_clear
+
+; Writes the texts of a page: row, column, and the text with a 0 byte, up
+; to a row FFh.
+text_page:
+	ld	a,(hl)
 	cp	#0xff
-	jr	z,2$
+	ret	z
 	ld	c,a			; the row
 	inc	hl
 	ld	d,(hl)			; the column
 	inc	hl
 	call	text_at_c
-	jr	1$
-2$:	; Keys pressed before, and their repeats, do not count.
+	jr	text_page
+
+; Waits for a key.
+key_wait:
+	; Keys pressed before, and their repeats, do not count.
 	ld	b,#20
 3$:	push	bc
 	call	help_key
@@ -205,7 +302,7 @@ help_show:
 4$:	call	help_key
 	or	a
 	jr	z,4$
-	jp	screen_clear
+	ret
 
 ; A key from the keyboard, or 0.
 help_key:
@@ -238,52 +335,76 @@ help_text:
 	.ascii	"TWELVE, THE GATE TO THE ALTAR ON TOP OPENS."
 	.db	0
 	.db	108, HCOL
+	.ascii	"THE ARROW AT THE BOTTOM SHOWS THE WAY TO THE NEXT STONE."
+	.db	0
+	.db	122, HCOL
 	.ascii	"LIGHTNING SHOWS THE WHOLE WORLD FOR A MOMENT. LOOK WELL:"
 	.db	0
-	.db	118, HCOL
+	.db	132, HCOL
 	.ascii	"THEN THE DARK COMES BACK."
 	.db	0
-	.db	140, HCOL
+	.db	150, HCOL
 	.ascii	"ARROWS OR W A S D"
 	.db	0
-	.db	140, KC
+	.db	150, KC
 	.ascii	"WALK, AND CLIMB LADDERS"
 	.db	0
-	.db	152, HCOL
+	.db	162, HCOL
 	.ascii	"SPACE"
 	.db	0
-	.db	152, KC
+	.db	162, KC
 	.ascii	"JUMP"
 	.db	0
-	.db	164, HCOL
-	.ascii	"F, M OR RETURN"
+	.db	174, HCOL
+	.ascii	"M"
 	.db	0
-	.db	164, KC
-	.ascii	"STRIKE"
+	.db	174, KC
+	.ascii	"MAP OF THE ROOMS YOU HAVE SEEN"
 	.db	0
-	.db	176, HCOL
+	.db	186, HCOL
 	.ascii	"B"
 	.db	0
-	.db	176, KC
+	.db	186, KC
 	.ascii	"BACK WALL ON OR OFF"
 	.db	0
-	.db	188, HCOL
+	.db	198, HCOL
 	.ascii	"H"
 	.db	0
-	.db	188, KC
+	.db	198, KC
 	.ascii	"THIS HELP"
 	.db	0
-	.db	200, HCOL
+	.db	210, HCOL
 	.ascii	"ESC"
 	.db	0
-	.db	200, KC
+	.db	210, KC
 	.ascii	"QUIT"
 	.db	0
-	.db	224, 45
+	.db	230, 45
 	.ascii	"PRESS A KEY TO PLAY"
 	.db	0
 	.db	248, HCOL
 	.include "version.inc"
+	.db	0
+	.db	0xff
+
+end_text:
+	.db	50, 53
+	.ascii	"THE STORM IS OVER"
+	.db	0
+	.db	74, 14
+	.ascii	"THE TWELVE THUNDER STONES LIE ON THE ALTAR."
+	.db	0
+	.db	86, 14
+	.ascii	"THE CLOUDS OPEN, AND THE SUN COMES UP OVER THE RUINS."
+	.db	0
+	.db	98, 14
+	.ascii	"YOU CLIMBED ALL THE WAY, WITH ONLY A TORCH."
+	.db	0
+	.db	150, 14
+	.ascii	"MINUTES OF PLAY:"
+	.db	0
+	.db	200, 39
+	.ascii	"PRESS A KEY TO PLAY AGAIN"
 	.db	0
 	.db	0xff
 
@@ -299,10 +420,7 @@ labels:
 	.db	58
 	.ascii	"STONES"
 	.db	0
-	.db	78
+	.db	76
 	.ascii	"/12"
-	.db	0
-	.db	100
-	.ascii	"OLUJA"
 	.db	0
 	.db	0xff

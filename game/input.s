@@ -15,6 +15,7 @@
 	.globl	quit
 	.globl	weapon_pick
 	.globl	help_want
+	.globl	map_want
 	.globl	input_init
 	.globl	input_read
 	.globl	back_off
@@ -42,6 +43,7 @@ last_code:	.ds	1
 back_off:	.ds	1		; set: open air is black even in the light
 weapon_pick:	.ds	1		; a weapon number key, 1 .. 9, or 0
 help_want:	.ds	1		; set: H was pressed
+map_want:	.ds	1		; set: M was pressed
 
 	.area	_CODE
 
@@ -144,9 +146,16 @@ key_code:
 1$:	cp	#'H'			; H or h: the help
 	jr	z,kc_help
 	cp	#'h'
-	jr	nz,kc_b
+	jr	nz,kc_m
 kc_help:
 	ld	(help_want),a
+	ret
+kc_m:	cp	#'M'			; M or m: the map
+	jr	z,kc_map
+	cp	#'m'
+	jr	nz,kc_b
+kc_map:
+	ld	(map_want),a
 	ret
 kc_b:	cp	#'B'			; B or b: the back wall on or off
 	jr	z,kc_back
@@ -209,5 +218,5 @@ key_map:
 	.db	0xc4,0, 0xc3,1, 0xc1,2, 0xc2,3
 	.db	'J',0, 'L',1, 'I',2, 'K',3
 	.db	0x13,0, 0x04,1, 0x05,2, 0x18,3
-	.db	' ',4, 'M',5, 'F',5, 0x0d,5
+	.db	' ',4, 'F',5, 0x0d,5
 	.db	0

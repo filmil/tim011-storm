@@ -10,9 +10,17 @@
 use crate::art::tile::{self, *};
 use std::collections::{HashMap, VecDeque};
 
+/// The seed of the released world.
+pub const SEED: u64 = 2027;
+
 /// Chunks across and down.
-pub const CW: usize = 64;
-pub const CH: usize = 64;
+pub const CW: usize = 24;
+pub const CH: usize = 32;
+/// The maps of the game have a row of this many chunks. What lies past the
+/// world is rock.
+pub const MAP_W: usize = 64;
+/// The maps of the rooms have a row of this many.
+pub const ROOM_W: usize = 32;
 /// Tiles across and down.
 pub const WW: usize = CW * 8;
 pub const WH: usize = CH * 8;
@@ -27,8 +35,16 @@ pub const R: u8 = 2;
 pub const U: u8 = 4;
 pub const D: u8 = 8;
 
+/// The regions from the top: ruins, catacombs, cisterns, mines.
+pub const REGIONS: usize = 4;
+/// Chunk rows in a region. A row of rock is under the lowest region.
+pub const REGION_ROWS: usize = 7;
+/// Halls in a region.
+pub const REGION_HALLS: usize = 3;
 /// The number of halls, one for each thunder stone.
-pub const HALLS: usize = 12;
+pub const HALLS: usize = REGIONS * REGION_HALLS;
+/// The most rooms between the main way and a hall.
+pub const MAX_BRANCH: usize = 3;
 
 /// No spawn point.
 pub const NONE: u8 = 0xff;
@@ -37,7 +53,6 @@ pub const NONE: u8 = 0xff;
 pub mod place {
     pub const STONE: u8 = 1;
     pub const GUARDIAN: u8 = 2;
-    pub const WEAPON: u8 = 3;
     pub const ALTAR: u8 = 4;
     pub const START: u8 = 5;
 }
@@ -49,7 +64,7 @@ impl Rng {
     pub fn new(seed: u64) -> Rng {
         Rng(seed.max(1))
     }
-    pub fn next(&mut self) -> u64 {
+    fn step(&mut self) -> u64 {
         let mut x = self.0;
         x ^= x << 13;
         x ^= x >> 7;
@@ -59,7 +74,7 @@ impl Rng {
     }
     /// A number below `n`.
     pub fn below(&mut self, n: usize) -> usize {
-        (self.next() % n as u64) as usize
+        (self.step() % n as u64) as usize
     }
     pub fn chance(&mut self, percent: usize) -> bool {
         self.below(100) < percent
@@ -69,7 +84,7 @@ impl Rng {
 pub type Tiles = [[u8; 8]; 8];
 
 /// One chunk template.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Template {
     pub tiles: Tiles,
     /// Spawn points: row * 8 + column, with the size class in bits 6 and 7.
@@ -97,6 +112,8 @@ pub struct World {
     pub templates: Vec<Template>,
     /// The template of each chunk, row by row.
     pub chunks: Vec<u8>,
+    /// Which neighbors each chunk joins: the bits L, R, U and D.
+    pub edges: Vec<u8>,
     /// The theme of each chunk row and group of eight chunk columns.
     pub themes: Vec<u8>,
     pub placed: Vec<Placed>,
@@ -113,7 +130,7 @@ impl World {
     }
 
     pub fn theme(&self, x: usize, y: usize) -> usize {
-        self.themes[(y / 8) * (CW / 8) + x / 64] as usize
+        self.themes[(y / 8) * (MAP_W / 8) + x / 64] as usize
     }
 }
 
@@ -156,22 +173,34 @@ fn fall(g: &impl Grid, x: i32, mut y: i32, height: i32) -> Option<(i32, i32)> {
     }
 }
 
+/// What the hero does in a move.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum How {
+    Walk,
+    Climb,
+    Jump,
+}
+
+/// A place the hero can reach in one move, and how.
+pub type Move = (i32, i32, How);
+
 /// The places the hero can reach in one move from (x, y).
-fn moves(g: &impl Grid, x: i32, y: i32, height: i32, out: &mut Vec<(i32, i32)>) {
+pub fn moves(g: &impl Grid, x: i32, y: i32, height: i32, out: &mut Vec<Move>) {
     out.clear();
     let here = g.at(x, y);
     for dx in [-1, 1] {
-        if let Some(p) = fall(g, x + dx, y, height) {
-            out.push(p);
+        if let Some((x, y)) = fall(g, x + dx, y, height) {
+            out.push((x, y, How::Walk));
         }
     }
     // Down a ladder or a rope.
     if (tile::climb(here) || tile::climb(g.at(x, y + 1))) && free(g, x, y + 1) {
-        out.push(fall(g, x, y + 1, height).unwrap_or((x, y + 1)));
+        let (x, y) = fall(g, x, y + 1, height).unwrap_or((x, y + 1));
+        out.push((x, y, How::Climb));
     }
     // Up a ladder or a rope.
     if tile::climb(here) && free(g, x, y - 1) {
-        out.push((x, y - 1));
+        out.push((x, y - 1, How::Climb));
     }
     if supported(g, x, y) {
         for up in 1..=JUMP_UP {
@@ -185,8 +214,8 @@ fn moves(g: &impl Grid, x: i32, y: i32, height: i32, out: &mut Vec<(i32, i32)>) 
                     if !clear {
                         break;
                     }
-                    if let Some(p) = fall(g, x + dir * across, y - up, height) {
-                        out.push(p);
+                    if let Some((x, y)) = fall(g, x + dir * across, y - up, height) {
+                        out.push((x, y, How::Jump));
                     }
                 }
             }
@@ -205,7 +234,7 @@ pub fn reach(g: &impl Grid, width: i32, height: i32, start: (i32, i32)) -> Vec<b
     let mut next = Vec::new();
     while let Some((x, y)) = queue.pop_front() {
         moves(g, x, y, height, &mut next);
-        for &(nx, ny) in &next {
+        for &(nx, ny, _) in &next {
             if nx < 0 || ny < 0 || nx >= width || ny >= height {
                 continue;
             }
@@ -414,10 +443,16 @@ fn roughen(t: &mut Tiles, edges: u8, rng: &mut Rng) {
             set_if_free(t, &keep, 6, c, WALL);
         }
     }
-    for c in 0..7 {
-        if t[0][c] == AIR && rng.chance(15) {
-            set_if_free(t, &keep, 0, c, if rng.chance(50) { DECOR1 } else { DECOR2 });
-        }
+}
+
+/// Hangs a torch on the back wall, where there is room for it.
+fn hang_torch(t: &mut Tiles, rng: &mut Rng) {
+    let mut spots = [(3, 1), (3, 5), (2, 5), (2, 1), (4, 5), (4, 1)];
+    if rng.chance(50) {
+        spots.swap(0, 1);
+    }
+    if let Some(&(r, c)) = spots.iter().find(|&&(r, c)| t[r][c] == AIR) {
+        t[r][c] = TORCH;
     }
 }
 
@@ -486,6 +521,7 @@ fn standard(edges: u8, variant: usize, rng: &mut Rng) -> Template {
         }
         roughen(&mut t, edges, rng);
         if template_ok(&t, edges) {
+            hang_torch(&mut t, rng);
             let (spawn, item) = points(&t, edges, rng);
             return Template {
                 tiles: t,
@@ -495,13 +531,34 @@ fn standard(edges: u8, variant: usize, rng: &mut Rng) -> Template {
             };
         }
     }
-    let t = bare(edges, rope);
+    let mut t = bare(edges, rope);
+    hang_torch(&mut t, rng);
     assert!(template_ok(&t, edges), "bare template {edges} fails");
     let (spawn, item) = points(&t, edges, rng);
     Template {
         tiles: t,
         spawn,
         item,
+        flags: 0,
+    }
+}
+
+/// Solid rock. It has a wall on its right where a room is there, and at its
+/// bottom, the ceiling of a room under it.
+fn rock(right: bool, below: bool) -> Template {
+    let mut tiles = [[ROCK; 8]; 8];
+    if right {
+        for row in &mut tiles {
+            row[7] = WALL;
+        }
+    }
+    if below {
+        tiles[7] = [WALL; 8];
+    }
+    Template {
+        tiles,
+        spawn: [NONE; 2],
+        item: NONE,
         flags: 0,
     }
 }
@@ -536,12 +593,13 @@ fn surface(variant: usize, down: bool, rng: &mut Rng) -> Template {
             }
         }
         3 => {
-            t[6][2] = DECOR2;
-            t[6][5] = DECOR2;
+            t[5][1] = TORCH;
+            t[5][5] = WALL;
+            t[6][5] = WALL;
         }
         4 => {
             t[6][4] = WALL;
-            t[5][4] = DECOR1;
+            t[6][5] = WALL;
         }
         5 => t[6][1] = HAZARD,
         _ => {}
@@ -565,14 +623,21 @@ fn surface(variant: usize, down: bool, rng: &mut Rng) -> Template {
     }
 }
 
-/// A hall of 4 by 2 chunks, cut into its eight templates. It joins the maze
-/// through doors at the bottom of both sides.
-fn hall(design: usize) -> Vec<Template> {
+/// The doors of a hall: on its left, on its right or both.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Doors {
+    pub left: bool,
+    pub right: bool,
+}
+
+/// A hall of 4 by 2 chunks, cut into its eight templates. Its doors are at
+/// the bottom of its sides. The stone lies at the end away from the door.
+fn hall(design: usize, doors: Doors) -> Vec<Template> {
     let mut big = [[AIR; 32]; 16];
     big[15] = [ROCK; 32];
-    for (r, row) in big.iter_mut().enumerate() {
+    for (r, row) in big.iter_mut().enumerate().take(15) {
         // The hall's own right wall; the left wall is its neighbor's.
-        if r < 8 {
+        if r < 8 || !doors.right {
             row[31] = WALL;
         }
     }
@@ -592,9 +657,12 @@ fn hall(design: usize) -> Vec<Template> {
             for c in 12..19 {
                 big[5][c] = PLAT;
             }
+            for c in [0, 11, 20] {
+                big[13][c..c + 2].fill(PLAT);
+            }
         }
         1 => {
-            for c in 13..18 {
+            for c in 15..17 {
                 big[14][c] = SPIKES;
             }
             for c in 10..21 {
@@ -606,6 +674,9 @@ fn hall(design: usize) -> Vec<Template> {
             for c in 25..29 {
                 big[7][c] = PLAT;
             }
+            big[13][8..10].fill(PLAT);
+            big[9][7..9].fill(PLAT);
+            big[9][22..24].fill(PLAT);
         }
         _ => {
             for c in [7, 15, 24] {
@@ -616,10 +687,13 @@ fn hall(design: usize) -> Vec<Template> {
             for c in 10..21 {
                 big[9][c] = PLAT;
             }
-            big[14][4] = WALL;
-            big[14][27] = WALL;
+            big[14][6] = WALL;
+            big[14][25] = WALL;
+            big[12][7..9].fill(PLAT);
+            big[11][8..10].fill(PLAT);
         }
     }
+    big[14][if doors.left { 29 } else { 2 }] = STONE;
     let mut out = Vec::new();
     for cy in 0..2 {
         for cx in 0..4 {
@@ -627,6 +701,12 @@ fn hall(design: usize) -> Vec<Template> {
             for (r, row) in t.iter_mut().enumerate() {
                 for (c, v) in row.iter_mut().enumerate() {
                     *v = big[cy * 8 + r][cx * 8 + c];
+                }
+            }
+            if cy == 0 {
+                let c = if cx < 2 { 5 } else { 2 };
+                if t[6][c] == AIR {
+                    t[6][c] = TORCH;
                 }
             }
             out.push(Template {
@@ -675,34 +755,200 @@ fn altar() -> Vec<Template> {
 // ----------------------------------------------------------------------
 // The world.
 
-struct DisjointSet(Vec<usize>);
-
-impl DisjointSet {
-    fn find(&mut self, a: usize) -> usize {
-        let mut a = a;
-        while self.0[a] != a {
-            self.0[a] = self.0[self.0[a]];
-            a = self.0[a];
-        }
-        a
-    }
-    fn join(&mut self, a: usize, b: usize) -> bool {
-        let (a, b) = (self.find(a), self.find(b));
-        if a == b {
-            return false;
-        }
-        self.0[a] = b;
-        true
-    }
+/// The first chunk row of a region.
+pub fn region_row(region: usize) -> usize {
+    SURFACE_ROW + 1 + region * REGION_ROWS
 }
 
-/// The theme band of a chunk row: ruins, catacombs, cisterns, mines.
+/// The region of a chunk row: ruins, catacombs, cisterns, mines.
 pub fn band(cy: usize) -> usize {
-    match cy {
-        0..=17 => 0,
-        18..=32 => 1,
-        33..=47 => 2,
-        _ => 3,
+    (cy.saturating_sub(SURFACE_ROW + 1) / REGION_ROWS).min(REGIONS - 1)
+}
+
+type Cell = (usize, usize);
+
+/// The plan of a region: a main way from the bottom row to the top row, and
+/// halls, each with the rooms of its side way from the main way to its door.
+struct Region {
+    way: Vec<Cell>,
+    halls: Vec<HallPlan>,
+}
+
+struct HallPlan {
+    at: Cell,
+    doors: Doors,
+    /// From the room on the main way to the room at the door.
+    side: Vec<Cell>,
+}
+
+/// The rooms of a main way in one region.
+const WAY_ROOMS: std::ops::RangeInclusive<usize> = 24..=34;
+
+/// Tries to plan a region whose main way comes in from below at column
+/// `from`. `near` is the most rooms from there to the first hall. `exit`
+/// says which columns the way may leave at.
+fn plan_region(
+    rng: &mut Rng,
+    region: usize,
+    from: usize,
+    near: usize,
+    exit: impl Fn(usize) -> bool,
+) -> Option<Region> {
+    let top = region_row(region);
+    let bottom = top + REGION_ROWS - 1;
+    let idx = |(x, y): Cell| y * CW + x;
+    let mut used = vec![false; CW * CH];
+    // The halls, with a chunk between them.
+    let mut at: Vec<Cell> = Vec::new();
+    for _ in 0..REGION_HALLS {
+        let x = 1 + rng.below(CW - 5);
+        let y = top + rng.below(REGION_ROWS - 1);
+        if at
+            .iter()
+            .any(|&(hx, hy)| x < hx + 6 && hx < x + 6 && y < hy + 3 && hy < y + 3)
+        {
+            return None;
+        }
+        at.push((x, y));
+        for dy in 0..2 {
+            for dx in 0..4 {
+                used[idx((x + dx, y + dy))] = true;
+            }
+        }
+    }
+    if used[idx((from, bottom))] {
+        return None;
+    }
+    // The main way: a random walk that never crosses itself and likes to
+    // go on in its direction.
+    let mut way = vec![(from, bottom)];
+    used[idx((from, bottom))] = true;
+    let mut last = (0i32, -1i32);
+    loop {
+        let (x, y) = *way.last().unwrap();
+        if y == top && way.len() >= *WAY_ROOMS.start() && exit(x) {
+            break;
+        }
+        if way.len() >= *WAY_ROOMS.end() {
+            return None;
+        }
+        let mut choices = Vec::new();
+        for (d, weight) in [((-1, 0), 4), ((1, 0), 4), ((0, -1), 2), ((0, 1), 1)] {
+            let (nx, ny) = (x as i32 + d.0, y as i32 + d.1);
+            if nx < 0 || nx >= CW as i32 || ny < top as i32 || ny > bottom as i32 {
+                continue;
+            }
+            let n = (nx as usize, ny as usize);
+            if !used[idx(n)] {
+                let weight = if d == last && d.1 == 0 {
+                    weight * 3
+                } else {
+                    weight
+                };
+                choices.extend(std::iter::repeat_n((n, d), weight));
+            }
+        }
+        if choices.is_empty() {
+            return None;
+        }
+        let (n, d) = choices[rng.below(choices.len())];
+        used[idx(n)] = true;
+        way.push(n);
+        last = d;
+    }
+    // The side ways to the halls: the shortest through unused chunks.
+    let mut halls = Vec::new();
+    let mut nearest = usize::MAX;
+    for &(hx, hy) in &at {
+        let door_cells = [(hx.wrapping_sub(1), hy + 1), (hx + 4, hy + 1)];
+        let mut best: Option<(usize, Vec<Cell>)> = None;
+        for (side, &door) in door_cells.iter().enumerate() {
+            if door.0 >= CW {
+                continue;
+            }
+            if let Some(path) = side_way(&way, &used, door, top, bottom) {
+                if best.as_ref().is_none_or(|(_, b)| path.len() < b.len()) {
+                    best = Some((side, path));
+                }
+            }
+        }
+        let (side, path) = best?;
+        for &c in &path {
+            used[idx(c)] = true;
+        }
+        let start = way.iter().position(|c| *c == path[0]).unwrap();
+        nearest = nearest.min(start + path.len());
+        // A hall whose other door is on the main way too is a short cut.
+        let other = door_cells[1 - side];
+        let both = other.0 < CW && way.contains(&other);
+        halls.push(HallPlan {
+            at: (hx, hy),
+            doors: Doors {
+                left: side == 0 || both,
+                right: side == 1 || both,
+            },
+            side: path,
+        });
+    }
+    (nearest <= near).then_some(Region { way, halls })
+}
+
+/// The shortest way from a room of the main way to `door`, through chunks
+/// that are not used. At most MAX_BRANCH rooms are new.
+fn side_way(
+    way: &[Cell],
+    used: &[bool],
+    door: Cell,
+    top: usize,
+    bottom: usize,
+) -> Option<Vec<Cell>> {
+    if way.contains(&door) {
+        return Some(vec![door]);
+    }
+    if used[door.1 * CW + door.0] {
+        return None;
+    }
+    // From the door to the main way.
+    let mut paths = VecDeque::from([vec![door]]);
+    let mut seen = vec![door];
+    while let Some(path) = paths.pop_front() {
+        let (x, y) = *path.last().unwrap();
+        for n in [
+            (x.wrapping_sub(1), y),
+            (x + 1, y),
+            (x, y.wrapping_sub(1)),
+            (x, y + 1),
+        ] {
+            if n.0 >= CW || n.1 < top || n.1 > bottom || seen.contains(&n) {
+                continue;
+            }
+            let mut longer = path.clone();
+            longer.push(n);
+            if way.contains(&n) {
+                longer.reverse();
+                return Some(longer);
+            }
+            if !used[n.1 * CW + n.0] && path.len() < MAX_BRANCH {
+                seen.push(n);
+                paths.push_back(longer);
+            }
+        }
+    }
+    None
+}
+
+/// Joins two chunks that share an edge.
+fn join(edges: &mut [u8], a: Cell, b: Cell) {
+    let (a, b) = (a.min(b), a.max(b));
+    let (i, j) = (a.1 * CW + a.0, b.1 * CW + b.0);
+    if a.1 == b.1 {
+        assert_eq!(a.0 + 1, b.0);
+        edges[i] |= R;
+        edges[j] |= L;
+    } else {
+        assert!(a.0 == b.0 && a.1 + 1 == b.1);
+        edges[i] |= D;
+        edges[j] |= U;
     }
 }
 
@@ -712,12 +958,7 @@ pub fn generate(seed: u64) -> World {
     let mut templates = Vec::new();
 
     // 0: solid rock, 1: open air.
-    templates.push(Template {
-        tiles: [[ROCK; 8]; 8],
-        spawn: [NONE; 2],
-        item: NONE,
-        flags: 0,
-    });
+    templates.push(rock(false, false));
     templates.push(open_air());
     let mut by_edges: HashMap<u8, Vec<u8>> = HashMap::new();
     for edges in 1..16u8 {
@@ -739,148 +980,148 @@ pub fn generate(seed: u64) -> World {
         surface_down.push(templates.len() as u8);
         templates.push(surface(v, true, &mut rng));
     }
-    let mut halls = Vec::new();
-    for design in 0..3 {
-        halls.push(templates.len() as u8);
-        templates.extend(hall(design));
+    let rock_first = templates.len() as u8;
+    for below in [false, true] {
+        for right in [false, true] {
+            templates.push(rock(right, below));
+        }
     }
     let altar_first = templates.len() as u8;
     templates.extend(altar());
-    assert!(templates.len() <= 256, "{} templates", templates.len());
 
-    // Twelve halls of 4 by 2 chunks, spread over the height.
-    let mut hall_at = Vec::new();
-    for row in 0..4 {
-        for col in 0..3 {
-            let x = 3 + col * 21 + rng.below(12);
-            let y = 6 + row * 14 + rng.below(8);
-            hall_at.push((x, y));
-        }
+    // The plan, region by region, from the bottom up.
+    let altar_x = CW / 2 - 1;
+    let mut regions = Vec::new();
+    let mut from = CW / 2;
+    for region in (0..REGIONS).rev() {
+        // The first stone is near the start.
+        let near = if region == REGIONS - 1 { 5 } else { usize::MAX };
+        let exit = |x: usize| region > 0 || (x != altar_x && x != altar_x + 1);
+        let plan = (0..200_000)
+            .find_map(|_| plan_region(&mut rng, region, from, near, exit))
+            .expect("a plan of the region");
+        from = plan.way.last().unwrap().0;
+        regions.push(plan);
     }
-    assert_eq!(hall_at.len(), HALLS);
+    let shaft = from;
+
+    // The edges.
     let idx = |x: usize, y: usize| y * CW + x;
-    let mut in_hall = vec![false; CW * CH];
-    for &(x, y) in &hall_at {
-        for dy in 0..2 {
-            for dx in 0..4 {
-                in_hall[idx(x + dx, y + dy)] = true;
-            }
-        }
-    }
-
-    // The maze over the underground chunks.
-    let first_row = SURFACE_ROW + 1;
     let mut edges = vec![0u8; CW * CH];
-    let mut candidates = Vec::new();
-    for y in first_row..CH {
-        for x in 0..CW {
-            if in_hall[idx(x, y)] {
-                continue;
+    for plan in &regions {
+        for pair in plan.way.windows(2) {
+            join(&mut edges, pair[0], pair[1]);
+        }
+        let &(x, y) = plan.way.last().unwrap();
+        join(&mut edges, (x, y), (x, y - 1));
+        for hall in &plan.halls {
+            for pair in hall.side.windows(2) {
+                join(&mut edges, pair[0], pair[1]);
             }
-            if x + 1 < CW && !in_hall[idx(x + 1, y)] {
-                candidates.push((rng.below(1000), idx(x, y), idx(x + 1, y), true));
+            let (x, y) = hall.at;
+            if hall.doors.left {
+                join(&mut edges, (x - 1, y + 1), (x, y + 1));
             }
-            if y + 1 < CH && !in_hall[idx(x, y + 1)] {
-                candidates.push((rng.below(1000) + 250, idx(x, y), idx(x, y + 1), false));
+            if hall.doors.right {
+                join(&mut edges, (x + 3, y + 1), (x + 4, y + 1));
+            }
+            for dx in 0..4 {
+                join(&mut edges, (x + dx, y), (x + dx, y + 1));
+                if dx < 3 {
+                    join(&mut edges, (x + dx, y), (x + dx + 1, y));
+                    join(&mut edges, (x + dx, y + 1), (x + dx + 1, y + 1));
+                }
             }
         }
     }
-    candidates.sort();
-    let mut sets = DisjointSet((0..CW * CH).collect());
-    let mut unused = Vec::new();
-    for &(_, a, b, across) in &candidates {
-        if sets.join(a, b) {
-            link(&mut edges, a, b, across);
-        } else {
-            unused.push((a, b, across));
-        }
-    }
-    // Loops, so the way back is not always the way in.
-    for &(a, b, across) in &unused {
-        if rng.chance(12) {
-            link(&mut edges, a, b, across);
-        }
-    }
-    // Hall doors.
-    for &(x, y) in &hall_at {
-        edges[idx(x - 1, y + 1)] |= R;
-        edges[idx(x + 4, y + 1)] |= L;
-    }
-    // Shafts up to the surface.
-    let mut shafts: Vec<usize> = (0..6).map(|i| 3 + i * 10 + rng.below(6)).collect();
-    shafts.sort();
-    shafts.dedup();
-    for &x in &shafts {
-        edges[idx(x, first_row)] |= U;
+    for x in 0..CW - 1 {
+        join(&mut edges, (x, SURFACE_ROW), (x + 1, SURFACE_ROW));
     }
 
-    // Choose the templates.
+    // The templates of the chunks.
     let mut chunks = vec![0u8; CW * CH];
     for x in 0..CW {
         for y in 0..SKY_ROWS {
             chunks[idx(x, y)] = 1;
         }
-        chunks[idx(x, SURFACE_ROW)] = if shafts.contains(&x) {
+        chunks[idx(x, SURFACE_ROW)] = if x == shaft {
             surface_down[rng.below(surface_down.len())]
         } else {
             surface_plain[rng.below(surface_plain.len())]
         };
     }
-    let altar_x = CW / 2 - 1;
+    // No ruins beside the altar: from a roof one could jump over the gate.
+    for x in [altar_x - 1, altar_x + 2] {
+        if x != shaft {
+            chunks[idx(x, SURFACE_ROW)] = surface_plain[0];
+        }
+    }
     chunks[idx(altar_x, SURFACE_ROW)] = altar_first;
     chunks[idx(altar_x + 1, SURFACE_ROW)] = altar_first + 1;
-    for y in first_row..CH {
-        for x in 0..CW {
-            let i = idx(x, y);
-            if in_hall[i] {
-                continue;
+    for plan in &regions {
+        let sides = plan.halls.iter().flat_map(|h| &h.side);
+        for &(x, y) in plan.way.iter().chain(sides) {
+            if chunks[idx(x, y)] == 0 {
+                let list = &by_edges[&edges[idx(x, y)]];
+                chunks[idx(x, y)] = list[rng.below(list.len())];
             }
-            let e = edges[i];
-            chunks[i] = if e == 0 {
-                0
-            } else {
-                let list = &by_edges[&e];
-                list[rng.below(list.len())]
-            };
         }
     }
     let mut placed = Vec::new();
-    for (n, &(x, y)) in hall_at.iter().enumerate() {
-        let first = halls[n % halls.len()];
-        for dy in 0..2 {
-            for dx in 0..4 {
-                chunks[idx(x + dx, y + dy)] = first + (dy * 4 + dx) as u8;
-            }
+    let halls = regions.iter().flat_map(|p| &p.halls);
+    for (n, hall_plan) in halls.enumerate() {
+        let (x, y) = hall_plan.at;
+        for (i, t) in hall(n % 3, hall_plan.doors).into_iter().enumerate() {
+            // Halls share the templates that are the same.
+            let found = templates.iter().position(|o: &Template| *o == t);
+            let number = found.unwrap_or_else(|| {
+                templates.push(t);
+                templates.len() - 1
+            });
+            chunks[idx(x + i % 4, y + i / 4)] = number as u8;
         }
-        let tx = (x * 8) as u16;
-        let ty = (y * 8) as u16;
+        let (tx, ty) = ((x * 8) as u16, (y * 8) as u16);
         placed.push(Placed {
-            x: tx + 12,
-            y: ty + 14,
-            kind: place::GUARDIAN,
-            arg: (n % 3) as u8,
-        });
-        placed.push(Placed {
-            x: tx + 28,
+            x: tx + if hall_plan.doors.left { 29 } else { 2 },
             y: ty + 14,
             kind: place::STONE,
             arg: n as u8,
         });
+        placed.push(Placed {
+            x: tx + 16,
+            y: ty + 14,
+            kind: place::GUARDIAN,
+            arg: (n % 3) as u8,
+        });
     }
-    // The start: the bottom row, in the middle.
-    let sx = (0..CW)
-        .map(|d| {
-            if d % 2 == 0 {
-                CW / 2 + d / 2
-            } else {
-                CW / 2 - 1 - d / 2
+    assert!(templates.len() <= 256, "{} templates", templates.len());
+    // The rock beside and over the rooms.
+    for y in SURFACE_ROW + 1..CH {
+        for x in 0..CW {
+            if edges[idx(x, y)] == 0 {
+                let right = x + 1 < CW && edges[idx(x + 1, y)] != 0;
+                let below = y + 1 < CH && edges[idx(x, y + 1)] != 0;
+                chunks[idx(x, y)] = rock_first + u8::from(right) + 2 * u8::from(below);
             }
-        })
-        .find(|&x| chunks[idx(x, CH - 1)] != 0 && !in_hall[idx(x, CH - 1)])
-        .expect("a start chunk");
-    let t = &templates[chunks[idx(sx, CH - 1)] as usize].tiles;
-    let col = (0..7).find(|&c| t[6][c] == AIR).expect("room to stand");
-    let start = ((sx * 8 + col) as u16, (WH - 2) as u16);
+        }
+    }
+
+    // The start: the first room of the lowest region.
+    let (sx, sy) = regions[0].way[0];
+    // It has no spikes and no water.
+    let calm = |n: u8| {
+        let mut tiles = templates[n as usize].tiles.iter().flatten();
+        !tiles.any(|&t| tile::hurts(t) || t == WATER)
+    };
+    chunks[idx(sx, sy)] = *by_edges[&edges[idx(sx, sy)]]
+        .iter()
+        .find(|&&n| calm(n))
+        .expect("a calm room");
+    let t = &templates[chunks[idx(sx, sy)] as usize].tiles;
+    let col = (0..7)
+        .find(|&c| t[6][c] == AIR && tile::solid(t[7][c]))
+        .expect("room to stand");
+    let start = ((sx * 8 + col) as u16, (sy * 8 + 6) as u16);
     placed.push(Placed {
         x: start.0,
         y: start.1,
@@ -894,78 +1135,17 @@ pub fn generate(seed: u64) -> World {
         arg: 0,
     });
 
-    // Themes: bands by height, with some mixing at the edges.
-    let mut themes = vec![0u8; CH * (CW / 8)];
-    for y in 0..CH {
-        for gx in 0..CW / 8 {
-            let mut b = band(y);
-            if y > SURFACE_ROW && rng.chance(12) {
-                b = band((y + 4).min(CH - 1)).max(band(y.saturating_sub(4)));
-            }
-            themes[y * (CW / 8) + gx] = b as u8;
-        }
-    }
+    // Themes: the region of each chunk row.
+    let themes = (0..CH).flat_map(|y| [band(y) as u8; MAP_W / 8]).collect();
 
-    let mut world = World {
+    World {
         templates,
         chunks,
+        edges,
         themes,
         placed,
         start,
-    };
-    place_weapons(&mut world, &mut rng);
-    world
-}
-
-fn link(edges: &mut [u8], a: usize, b: usize, across: bool) {
-    if across {
-        edges[a] |= R;
-        edges[b] |= L;
-    } else {
-        edges[a] |= D;
-        edges[b] |= U;
     }
-}
-
-/// The number of weapons; weapon 0, the knife, is carried from the start.
-pub const WEAPONS: usize = 13;
-
-/// Weapons lie on item spots. The hero meets the simple ones first, low
-/// down, and the strong ones higher up.
-fn place_weapons(world: &mut World, rng: &mut Rng) {
-    let mut n = 0;
-    let mut tries = 0;
-    while n < 48 && tries < 100_000 {
-        tries += 1;
-        let weapon = 1 + n % (WEAPONS - 1);
-        let from_bottom = (weapon * (CH - 6)) / WEAPONS;
-        let cy = (CH - 1)
-            .saturating_sub(from_bottom + rng.below(8))
-            .max(SURFACE_ROW + 1);
-        let cx = rng.below(CW);
-        let t = &world.templates[world.chunks[cy * CW + cx] as usize];
-        if t.flags != 0 || t.item == NONE {
-            continue;
-        }
-        let (r, c) = ((t.item >> 3) as usize, (t.item & 7) as usize);
-        let x = (cx * 8 + c) as u16;
-        let y = (cy * 8 + r) as u16;
-        if world
-            .placed
-            .iter()
-            .any(|p| p.x / 8 == x / 8 && p.y / 8 == y / 8)
-        {
-            continue;
-        }
-        world.placed.push(Placed {
-            x,
-            y,
-            kind: place::WEAPON,
-            arg: weapon as u8,
-        });
-        n += 1;
-    }
-    world.placed.sort_by_key(|p| (p.y, p.x));
 }
 
 impl Grid for World {
@@ -997,7 +1177,7 @@ mod tests {
     fn no_wall_of_rock_stands_in_the_open() {
         // ROCK shows only its top. A column of it in the open is invisible,
         // and its foot looks like a hole in the floor.
-        let w = generate(2027);
+        let w = generate(SEED);
         let open = |x: usize, y: usize| !tile::solid(w.tile(x, y));
         for y in 1..WH {
             for x in 1..WW - 1 {
@@ -1013,21 +1193,21 @@ mod tests {
 
     #[test]
     fn the_world_fits_the_template_budget() {
-        let w = generate(2027);
+        let w = generate(SEED);
         assert!(w.templates.len() <= 256);
         assert_eq!(w.chunks.len(), CW * CH);
     }
 
     #[test]
     fn there_is_a_hall_for_each_stone() {
-        let w = generate(2027);
+        let w = generate(SEED);
         let stones = w.placed.iter().filter(|p| p.kind == place::STONE).count();
         assert_eq!(stones, HALLS);
     }
 
     #[test]
     fn the_hero_can_climb_to_every_stone_and_the_altar() {
-        let w = generate(2027);
+        let w = generate(SEED);
         let seen = reach(
             &w,
             WW as i32,
@@ -1047,7 +1227,7 @@ mod tests {
             })
         };
         for p in &w.placed {
-            if p.kind == place::STONE || p.kind == place::WEAPON {
+            if p.kind == place::STONE {
                 {
                     let (cx, cy) = (p.x as usize / 8, p.y as usize / 8);
                     let mut pic = String::new();
@@ -1076,60 +1256,121 @@ mod tests {
             near(altar.x as i32 - 6, altar.y as i32 + 1),
             "the gate cannot be reached"
         );
-        let count = seen.iter().filter(|&&s| s).count();
-        assert!(count > 40_000, "only {count} places can be reached");
+    }
+
+    /// The number of rooms from `from` to every room, by the edges.
+    fn distances(w: &World, from: Cell) -> Vec<Option<usize>> {
+        let mut out = vec![None; CW * CH];
+        out[from.1 * CW + from.0] = Some(0);
+        let mut queue = VecDeque::from([from]);
+        while let Some((x, y)) = queue.pop_front() {
+            let d = out[y * CW + x].unwrap();
+            for (bit, nx, ny) in [
+                (L, x.wrapping_sub(1), y),
+                (R, x + 1, y),
+                (U, x, y.wrapping_sub(1)),
+                (D, x, y + 1),
+            ] {
+                if w.edges[y * CW + x] & bit != 0 && out[ny * CW + nx].is_none() {
+                    out[ny * CW + nx] = Some(d + 1);
+                    queue.push_back((nx, ny));
+                }
+            }
+        }
+        out
+    }
+
+    fn room(p: &Placed) -> Cell {
+        (p.x as usize / 8, p.y as usize / 8)
     }
 
     #[test]
-    fn the_start_is_at_the_bottom() {
-        let w = generate(2027);
-        assert!(w.start.1 as usize > WH - 8);
+    fn the_ways_are_short() {
+        let w = generate(SEED);
+        let start = (w.start.0 as usize / 8, w.start.1 as usize / 8);
+        let altar = room(w.placed.iter().find(|p| p.kind == place::ALTAR).unwrap());
+        let from_start = distances(&w, start);
+        let from_altar = distances(&w, altar);
+        let at = |v: &[Option<usize>], (x, y): Cell| v[y * CW + x].expect("a way");
+        let way = at(&from_start, altar);
+        assert!((60..=140).contains(&way), "{way} rooms from start to altar");
+        let mut nearest = usize::MAX;
+        for p in w.placed.iter().filter(|p| p.kind == place::STONE) {
+            let d = at(&from_start, room(p));
+            nearest = nearest.min(d);
+            // How far from the shortest way up the stone lies: the rooms of
+            // the side way and the four of the hall.
+            let aside = (d + at(&from_altar, room(p)) - way).div_ceil(2);
+            assert!(aside <= MAX_BRANCH + 4, "{p:?} is {aside} rooms aside");
+            println!("stone {}: {d} rooms from the start, {aside} aside", p.arg);
+        }
+        // Five rooms to the door, and the hall.
+        assert!(nearest <= 5 + 4, "{nearest} rooms to the first stone");
+        let rooms = w.edges.iter().filter(|&&e| e != 0).count();
+        println!("{rooms} rooms, {way} from the start to the altar");
+        assert!(rooms <= 512, "{rooms} rooms do not fit the game's queue");
     }
-}
-
-#[cfg(test)]
-mod debug {
-    use super::*;
 
     #[test]
-    #[ignore]
-    fn print_reached_chunks() {
-        let w = generate(2027);
+    fn the_gate_cannot_be_passed() {
+        let w = generate(SEED);
+        let (x, y) = (w.start.0 as i32, w.start.1 as i32);
+        let seen = reach(&w, WW as i32, WH as i32, (x, y));
+        let altar = w.placed.iter().find(|p| p.kind == place::ALTAR).unwrap();
+        for y in 0..(SURFACE_ROW + 1) * 8 {
+            for x in altar.x as usize - 4..altar.x as usize + 6 {
+                assert!(!seen[y * WW + x], "the hero is past the gate at {x}, {y}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_dead_end_has_a_stone() {
+        let w = generate(SEED);
+        for y in SURFACE_ROW + 1..CH {
+            for x in 0..CW {
+                let e = w.edges[y * CW + x];
+                let start = (w.start.0 as usize / 8, w.start.1 as usize / 8) == (x, y);
+                if e.count_ones() == 1 && !start {
+                    panic!("a dead end at {x}, {y}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_rooms_open_where_the_edges_say() {
+        let w = generate(SEED);
         let seen = reach(
             &w,
             WW as i32,
             WH as i32,
             (w.start.0 as i32, w.start.1 as i32),
         );
-        let mut out = String::new();
-        for cy in 0..CH {
-            for cx in 0..CW {
-                let any = (0..8).any(|y| (0..8).any(|x| seen[(cy * 8 + y) * WW + cx * 8 + x]));
-                let t = &w.templates[w.chunks[cy * CW + cx] as usize];
-                out.push(if any {
-                    '*'
-                } else if t.flags & F_HALL != 0 {
-                    'h'
-                } else {
-                    '.'
-                });
+        for y in SURFACE_ROW + 1..CH {
+            for x in 0..CW {
+                let any = (0..8).any(|r| (0..8).any(|c| seen[(y * 8 + r) * WW + x * 8 + c]));
+                let e = w.edges[y * CW + x];
+                let t = &w.templates[w.chunks[y * CW + x] as usize];
+                // The hero may not get up to the upper half of a hall.
+                if t.flags & F_HALL == 0 || any {
+                    assert_eq!(any, e != 0, "the room {x}, {y} with edges {e}");
+                }
+                if x + 1 < CW && e & R == 0 {
+                    for r in 0..8 {
+                        assert!(
+                            tile::solid(w.tile(x * 8 + 7, y * 8 + r)),
+                            "no wall right of {x}, {y}"
+                        );
+                    }
+                }
             }
-            out.push('\n');
         }
-        let (cx, cy) = (w.start.0 as usize / 8, w.start.1 as usize / 8);
-        for y in (cy - 1) * 8..(cy + 1) * 8 {
-            let mut line = String::new();
-            for x in (cx - 1) * 8..(cx + 2) * 8 {
-                let t = w.tile(x, y);
-                line.push(if seen[y * WW + x] {
-                    '*'
-                } else {
-                    b".#=-HS~BG^rdCRAg"[t as usize] as char
-                });
-            }
-            out.push_str(&line);
-            out.push('\n');
-        }
-        println!("start {:?}\n{out}", w.start);
+    }
+
+    #[test]
+    fn the_start_is_at_the_bottom() {
+        let w = generate(SEED);
+        assert_eq!(w.start.1 as usize / 8, region_row(REGIONS) - 1);
     }
 }

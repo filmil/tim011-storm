@@ -30,6 +30,7 @@
 	.globl	flash_update
 	.globl	flash_on
 	.globl	flash_span
+	.globl	countdown
 
 VIEW_ROWS = 232
 TROWS = 30			; tile rows in the view, with a partial one
@@ -72,6 +73,8 @@ flash_init:
 	and	#0xf0
 	ld	l,a
 	ld	(zero16),hl
+	xor	a
+	ld	(flash_on),a
 	; fall through
 next_flash:
 	; Frames to the next flash: 150 to 405.

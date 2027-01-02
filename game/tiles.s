@@ -2,7 +2,7 @@
 ;
 ; The tiles of the world: what kind of tile lies at a place, and the few
 ; tiles that change during the game (cracked walls that break, floors that
-; crumble).
+; crumble, stones that are taken, the gate that opens).
 
 	.module tiles
 	.hd64
@@ -12,6 +12,8 @@
 	.globl	_tmpl_tiles
 	.globl	_tile_flags
 	.globl	_theme_map
+	.globl	room_index
+	.globl	gate_open
 
 	.globl	tile_at
 	.globl	tile_flags_at
@@ -105,20 +107,45 @@ ta_even:
 	and	#0x0f
 	pop	de
 	pop	hl
-	; Cracked walls and crumbling floors may be gone.
 	cp	#T_BREAK
-	jr	z,ta_mod
+	ret	c			; the kinds below never change
+	; fall through
+
+; The kind A, T_BREAK or above, of the tile at HL, DE as it is now: cracked
+; walls, crumbling floors, stones and the gate may be gone, and then there
+; is open air. Keeps HL and DE; uses BC.
+kind_now:
+	cp	#T_STONE
+	jr	z,kn_stone
+	cp	#T_GATE
+	jr	z,kn_gate
+	cp	#T_BREAK
+	jr	z,1$
 	cp	#T_CRUMBLE
 	ret	nz
-ta_mod:
-	push	af
+1$:	push	af
 	call	mod_find
-	jr	nz,ta_keep
+	jr	nz,2$
 	pop	af
 	xor	a			; T_AIR
 	ret
-ta_keep:
-	pop	af
+2$:	pop	af
+	ret
+kn_gate:
+	ld	a,(gate_open)
+	or	a
+	ld	a,#T_GATE
+	ret	z
+	xor	a
+	ret
+kn_stone:
+	push	hl
+	call	room_index
+	bit	6,(hl)
+	pop	hl
+	ld	a,#T_STONE
+	ret	z
+	xor	a
 	ret
 ta_rock:
 	ld	a,#T_ROCK
@@ -373,9 +400,7 @@ trf_even:
 	ld	a,(hl)
 	and	#0x0f
 	cp	#T_BREAK
-	jr	z,trf_m1
-	cp	#T_CRUMBLE
-	jr	z,trf_m1
+	jr	nc,trf_m1		; it may be gone
 trf_e1:	ld	(de),a
 	inc	de
 	dec	b
@@ -389,9 +414,7 @@ trf_odd:
 	and	#0x0f
 	inc	hl
 	cp	#T_BREAK
-	jr	z,trf_m2
-	cp	#T_CRUMBLE
-	jr	z,trf_m2
+	jr	nc,trf_m2
 trf_o1:	ld	(de),a
 	inc	de
 	djnz	trf_even
@@ -416,7 +439,7 @@ trf_m2:
 	call	trf_mod
 	jr	trf_o1
 
-; A cracked wall or crumbling floor, kind A, may be gone: then open air.
+; The tile of kind A, T_BREAK or above, as it is now.
 ; The tile is number trf_n - B of the chunk. Keeps BC, DE, HL.
 trf_mod:
 	push	hl
@@ -430,13 +453,11 @@ trf_mod:
 	ld	hl,(trf_tx)
 	add	hl,bc
 	ld	de,(trf_ty)
-	call	mod_find
+	ld	a,(trf_kind)
+	call	kind_now
 	pop	bc
 	pop	de
 	pop	hl
-	ld	a,(trf_kind)
-	ret	nz
-	xor	a			; T_AIR
 	ret
 
 trf_rock_rest:

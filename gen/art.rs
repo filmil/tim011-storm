@@ -18,8 +18,10 @@ pub mod tile {
     pub const BREAK: u8 = 7;
     pub const GATE: u8 = 8;
     pub const HAZARD: u8 = 9;
-    pub const DECOR1: u8 = 10;
-    pub const DECOR2: u8 = 11;
+    /// A thunder stone. It is open air once it is taken.
+    pub const STONE: u8 = 10;
+    /// A torch on the back wall.
+    pub const TORCH: u8 = 11;
     pub const CRUMBLE: u8 = 12;
     pub const ROPE: u8 = 13;
     pub const ALTAR: u8 = 14;
@@ -28,7 +30,7 @@ pub mod tile {
     /// The names, for the C header.
     pub const NAMES: [&str; 16] = [
         "AIR", "WALL", "ROCK", "PLAT", "LADDER", "SPIKES", "WATER", "BREAK", "GATE", "HAZARD",
-        "DECOR1", "DECOR2", "CRUMBLE", "ROPE", "ALTAR", "GRASS",
+        "STONE", "TORCH", "CRUMBLE", "ROPE", "ALTAR", "GRASS",
     ];
 
     /// Whether the hero cannot pass through a tile.
@@ -175,50 +177,12 @@ const HAZARDS: [Tile; THEMES] = [
     ],
 ];
 
-const DECOR1: [Tile; THEMES] = [
-    // Ivy.
-    [
-        "  .+    ", "  +. .  ", "   .+.  ", "  .+    ", "  +.    ", "   +.   ", "   .    ",
-        "        ",
-    ],
-    // A chain.
-    [
-        "   +    ", "  + +   ", "   +    ", "  + +   ", "   +    ", "  + +   ", "   +    ",
-        "  + +   ",
-    ],
-    // Dripping water.
-    [
-        "  .  .  ", "  .     ", "     .  ", "  .     ", "        ", "     .  ", "        ",
-        "  .     ",
-    ],
-    // A prop.
-    [
-        "   +#   ", "   +#   ", "   +#   ", "   +#   ", "   +#   ", "   +#   ", "   +#   ",
-        "   +#   ",
-    ],
+const STONE: Tile = [
+    "        ", "   ##   ", "  #++#  ", " #+##+# ", " #+##+# ", "  #++#  ", "   ##   ", "  .++.  ",
 ];
 
-const DECOR2: [Tile; THEMES] = [
-    // A window slit.
-    [
-        "        ", "  ....  ", "  .  .  ", "  .  .  ", "  .  .  ", "  ....  ", "        ",
-        "        ",
-    ],
-    // A skull in a niche.
-    [
-        "        ", " ...... ", " .+##+. ", " .# #+. ", " .+##+. ", " ..++.. ", " ...... ",
-        "        ",
-    ],
-    // A grating.
-    [
-        "        ", " +.+.+. ", " .   .  ", " +   +  ", " .   .  ", " +.+.+. ", "        ",
-        "        ",
-    ],
-    // A lantern hook.
-    [
-        "  ####  ", "   +    ", "   +    ", "  .#.   ", "  #+#   ", "  .#.   ", "        ",
-        "        ",
-    ],
+const TORCH: Tile = [
+    "   #    ", "  ##    ", "  ###   ", " ##+#   ", "  ##    ", "  ++    ", "  +.    ", "  +.    ",
 ];
 
 const CRUMBLE: Tile = [
@@ -278,8 +242,8 @@ pub fn tile_picture(kind: u8, theme: usize, top: bool) -> [[u8; 8]; 8] {
         tile::BREAK => BREAK,
         tile::GATE => GATE,
         tile::HAZARD => HAZARDS[theme],
-        tile::DECOR1 => DECOR1[theme],
-        tile::DECOR2 => DECOR2[theme],
+        tile::STONE => STONE,
+        tile::TORCH => TORCH,
         tile::CRUMBLE => CRUMBLE,
         tile::ROPE => ROPE,
         tile::ALTAR => ALTAR,
@@ -742,6 +706,37 @@ pub const FONT: &[(char, [&str; 7])] = &[
         '/',
         [
             "    #", "   # ", "   # ", "  #  ", " #   ", " #   ", "#    ",
+        ],
+    ),
+    // Arrows: left, right, up and down; `@` is here.
+    (
+        '<',
+        [
+            "  #  ", " ##  ", "#####", " ##  ", "  #  ", "     ", "     ",
+        ],
+    ),
+    (
+        '>',
+        [
+            "  #  ", "  ## ", "#####", "  ## ", "  #  ", "     ", "     ",
+        ],
+    ),
+    (
+        '&',
+        [
+            "  #  ", " ### ", "#####", "  #  ", "  #  ", "  #  ", "     ",
+        ],
+    ),
+    (
+        '%',
+        [
+            "  #  ", "  #  ", "  #  ", "#####", " ### ", "  #  ", "     ",
+        ],
+    ),
+    (
+        '@',
+        [
+            "  #  ", " ### ", "## ##", " ### ", "  #  ", "     ", "     ",
         ],
     ),
     (
