@@ -66,6 +66,7 @@
 	.globl	actors_init
 	.globl	actors_sleep
 	.globl	actors_update
+	.globl	strike_update
 
 VIEW_W = 512			; pixels across
 VIEW_H = 232			; rows above the status line
@@ -142,6 +143,7 @@ loop:
 	ld	a,(map_want)
 	or	a
 	call	nz,map_again
+	call	strike_update
 	call	hero_update
 	call	rooms_update
 	ld	a,(won)

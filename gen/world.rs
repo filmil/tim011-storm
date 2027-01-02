@@ -948,7 +948,7 @@ fn spot(w: &World, cx: usize, cy: usize, kind: usize, rng: &mut Rng) -> Option<E
         _ => {
             let top = (0..3).find(|&r| air(c, r))?;
             // The ceiling must be solid, and nothing in its way down.
-            let over = w.tile(cx * 8 + c, cy * 8 + top - 1);
+            let over = w.tile(cx * 8 + c, (cy * 8 + top).checked_sub(1)?);
             (tile::solid(over) && (top..7).all(|r| air(c, r))).then_some((c, top, enemy::SPIDER))
         }
     })?;
@@ -1168,6 +1168,8 @@ pub fn generate(seed: u64) -> World {
         start,
     };
     world.enemies = place_enemies(&world, &regions, &mut rng);
+    let n = world.enemies.len();
+    assert!((1..=MAX_ENEMIES).contains(&n), "{n} enemies");
     world
 }
 

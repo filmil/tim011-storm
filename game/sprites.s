@@ -166,7 +166,7 @@ ra_slot:
 ; spr_row in the slot IY. Keeps IY.
 sprite_ready:
 	push	af
-	; The screen row: DE - cam_y, from -32 to 223.
+	; The screen row: DE - cam_y, from -16 to 239.
 	ex	de,hl
 	ld	bc,(cam_y)
 	or	a
@@ -196,8 +196,8 @@ sprite_ready:
 	or	a
 	jp	nz,sr_out
 	ld	a,l
-	cp	#128 - SP_STRIDE
-	jp	nc,sr_out		; at the right edge: not drawn
+	cp	#128
+	jp	nc,sr_out		; right of the screen
 	ld	SP_COL(iy),a
 	pop	af
 	; The sprite.
@@ -360,7 +360,7 @@ spr_row:
 	ld	(sw_first + 1),a
 	inc	h
 	ld	a,(hl)
-	add	a,#0x81
+	add	a,#0x80
 	ld	(sw_last + 1),a
 	ld	a,e
 	ld	iy,#sp_slots
@@ -390,8 +390,9 @@ sw_first:
 	cp	#0
 	jr	c,sw_skip		; left of the light
 sw_last:
-	cp	#0
-	jr	nc,sw_done		; right of it
+	ld	a,#0
+	cp	b
+	jr	c,sw_done		; right of it
 	in	a,(c)
 	and	(hl)			; keep
 	inc	h
@@ -401,6 +402,7 @@ sw_last:
 sw_skip:
 	inc	hl
 	inc	b
+	jr	z,sw_done		; past the last column of the screen
 	dec	e
 	jr	nz,sw_byte
 sw_done:
