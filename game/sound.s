@@ -8,6 +8,9 @@
 	.globl	sound_init
 	.globl	sound_thunder
 	.globl	sound_stone
+	.globl	sound_strike
+	.globl	sound_squeak
+	.globl	sound_ouch
 
 AY_SEL = 0xfc
 AY_DATA = 0xf4
@@ -46,8 +49,29 @@ sound_stone:
 	ld	hl,#chime
 	jr	ay_list
 
+; The knife goes through the air.
+sound_strike:
+	ld	hl,#swish
+	jr	ay_list
+
+; An enemy is hit.
+sound_squeak:
+	ld	hl,#squeak
+	jr	ay_list
+
+; The hero is hurt.
+sound_ouch:
+	ld	hl,#ouch
+	jr	ay_list
+
 quiet:
 	.db	7,0x3f, 8,0, 9,0, 10,0, 0xff
+swish:
+	.db	6,4, 7,0x37, 8,0x10, 11,0, 12,2, 13,0, 0xff
+squeak:
+	.db	0,0x28, 1,0, 7,0x3e, 8,0x10, 11,0, 12,5, 13,0, 0xff
+ouch:
+	.db	0,0x40, 1,2, 7,0x3e, 8,0x10, 11,0, 12,8, 13,0, 0xff
 chime:
 	.db	0,0x50, 1,0, 7,0x3e, 8,0x10, 11,0, 12,0x10, 13,0, 0xff
 thunder:

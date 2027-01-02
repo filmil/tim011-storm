@@ -21,6 +21,8 @@
 	.globl	text_at_c
 	.globl	help_show
 	.globl	end_show
+	.globl	death_show
+	.globl	deaths
 	.globl	text_page
 	.globl	key_wait
 	.globl	shown_way
@@ -264,7 +266,25 @@ end_show:
 	ld	d,#48
 	ld	c,#150
 	call	text_at_c
-	; A game ends with keys held: wait a while first.
+	ld	a,(deaths)
+	ld	l,a
+	ld	h,#0
+	call	number
+	ld	hl,#digits
+	ld	d,#48
+	ld	c,#162
+	call	text_at_c
+	jr	page_wait
+
+; Shows that the hero has lost its last heart, and waits for a key.
+death_show:
+	call	screen_clear
+	ld	hl,#death_text
+	call	text_page
+	; fall through
+
+page_wait:
+	; Keys are held when a game ends: wait a while first.
 	ld	b,#100
 1$:	push	bc
 	call	help_key
@@ -326,7 +346,7 @@ help_text:
 	.ascii	"YOU START AT THE BOTTOM OF A DEEP, DARK WORLD, WITH ONLY"
 	.db	0
 	.db	62, HCOL
-	.ascii	"A TORCH. CLIMB ALL THE WAY UP."
+	.ascii	"A TORCH AND A KNIFE. CLIMB ALL THE WAY UP."
 	.db	0
 	.db	80, HCOL
 	.ascii	"ON THE WAY, FIND THE TWELVE THUNDER STONES. WITH ALL"
@@ -343,34 +363,40 @@ help_text:
 	.db	132, HCOL
 	.ascii	"THEN THE DARK COMES BACK."
 	.db	0
-	.db	150, HCOL
+	.db	144, HCOL
 	.ascii	"ARROWS OR W A S D"
 	.db	0
-	.db	150, KC
+	.db	144, KC
 	.ascii	"WALK, AND CLIMB LADDERS"
 	.db	0
-	.db	162, HCOL
+	.db	155, HCOL
 	.ascii	"SPACE"
 	.db	0
-	.db	162, KC
+	.db	155, KC
 	.ascii	"JUMP"
 	.db	0
-	.db	174, HCOL
+	.db	166, HCOL
+	.ascii	"F OR RETURN"
+	.db	0
+	.db	166, KC
+	.ascii	"STRIKE WITH THE KNIFE"
+	.db	0
+	.db	177, HCOL
 	.ascii	"M"
 	.db	0
-	.db	174, KC
+	.db	177, KC
 	.ascii	"MAP OF THE ROOMS YOU HAVE SEEN"
 	.db	0
-	.db	186, HCOL
+	.db	188, HCOL
 	.ascii	"B"
 	.db	0
-	.db	186, KC
+	.db	188, KC
 	.ascii	"BACK WALL ON OR OFF"
 	.db	0
-	.db	198, HCOL
+	.db	199, HCOL
 	.ascii	"H"
 	.db	0
-	.db	198, KC
+	.db	199, KC
 	.ascii	"THIS HELP"
 	.db	0
 	.db	210, HCOL
@@ -398,12 +424,27 @@ end_text:
 	.ascii	"THE CLOUDS OPEN, AND THE SUN COMES UP OVER THE RUINS."
 	.db	0
 	.db	98, 14
-	.ascii	"YOU CLIMBED ALL THE WAY, WITH ONLY A TORCH."
+	.ascii	"YOU CLIMBED ALL THE WAY, WITH A TORCH AND A KNIFE."
 	.db	0
 	.db	150, 14
 	.ascii	"MINUTES OF PLAY:"
 	.db	0
+	.db	162, 14
+	.ascii	"DEATHS:"
+	.db	0
 	.db	200, 53
+	.ascii	"PRESS A KEY"
+	.db	0
+	.db	0xff
+
+death_text:
+	.db	90, 49
+	.ascii	"THE DARK TAKES YOU"
+	.db	0
+	.db	114, 23
+	.ascii	"YOU WAKE WHERE YOU TOOK THE LAST STONE."
+	.db	0
+	.db	160, 53
 	.ascii	"PRESS A KEY"
 	.db	0
 	.db	0xff

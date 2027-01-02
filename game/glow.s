@@ -261,17 +261,17 @@ glow_paint:
 	ld	iy,#glow_list
 gp_one:
 	push	af
-	; Not over the hero: beside it, in the full light, render.s has drawn
-	; the tile already. The hero is in the middle of the light.
+	; Not in the full light around the hero: render.s has drawn the tile
+	; there already, and the hero and the enemies over it.
 	ld	a,(win_cc)
 	sub	0(iy)
-	add	a,#2
-	cp	#6			; 2 columns left of it to 3 right
+	add	a,#5
+	cp	#12			; from 6 columns left of it to 5 right
 	jr	nc,2$
 	ld	a,(win_cr)
 	sub	1(iy)
-	add	a,#5
-	cp	#18			; the 8 rows of each, and a few more
+	add	a,#9
+	cp	#26			; and from 16 rows over it to 16 under
 	jr	c,gp_next
 2$:
 	; The picture of its kind, in the full pictures of the first theme.

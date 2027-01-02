@@ -7,12 +7,14 @@
 ; Sprites may stand at any pixel: shift tables move a byte by one, two or
 ; three pixels, into the byte and the next one.
 ;
-; Before the light is drawn, sprite_ready shifts the sprite into two small
-; tables: sp_keep, the bits of the screen to keep (the sprite drawn over
-; FFh), and sp_pix, its pixels (drawn over 00h). Right after each row of
-; the light, spr_row reads the bytes of the sprite's row back from the
-; video memory and writes (byte AND keep) OR pixels: the sprite is off the
-; screen only while its row is drawn.
+; Several sprites can be in the light at once, each in a slot. Before the
+; light is drawn, sprite_ready shifts a sprite into two small tables of its
+; slot: the bits of the screen to keep (the sprite drawn over FFh), and its
+; pixels (drawn over 00h). A page with a byte for each screen row has a bit
+; for each slot with a sprite in that row. Right after each row of the
+; light, spr_row reads the bytes under the sprites of that row back from the
+; video memory and writes (byte AND keep) OR pixels: a sprite is off the
+; screen only while its row is drawn. No sprite shows outside the light.
 
 	.module sprites
 	.hd64
@@ -20,6 +22,7 @@
 	.globl	_sprite_table
 	.globl	cam_x
 	.globl	cam_y
+	.globl	cur_hi
 	.globl	draw_sprites_hook
 	.globl	hero_x
 	.globl	hero_y
@@ -29,31 +32,42 @@
 	.globl	sprites_init
 	.globl	sprite_ready
 	.globl	spr_row
-	.globl	sp_top
-	.globl	sp_rows
+	.globl	spr_rows_hi
+	.globl	sp_slots
 
 SP_STRIDE = 8			; bytes in a row of the tables
-SP_MAX_ROWS = 32
+SP_MAX_ROWS = 16
+SLOTS = 5			; the last is the hero, over the others
+SLOT_BYTES = 10
+
+; A slot: what its tables hold, and where the sprite is.
+SP_PIC = 0			; the picture in the tables, FFh when none
+SP_SHIFT = 1			; and its shift
+SP_N = 2			; its rows
+SP_BYTES = 3			; bytes in a row
+SP_TOP = 4			; the screen row of its top
+SP_COL = 5			; the screen column of its first byte
+SP_LIVE = 6			; set when it is on the screen
+SP_BIT = 7			; the bit of the slot
+SP_TAB = 8			; its tables
 
 	.area	_DATA
 shift_base:	.ds	2		; the shift tables, on a page boundary
+spr_rows_hi:	.ds	1		; the page of the slots in each screen row
 spr_wb:		.ds	1
 spr_shift:	.ds	1
-sp_top:		.ds	1		; the screen row of the top of the sprite
-sp_rows:	.ds	1		; its rows, 0 when there is none
-sp_col:		.ds	1		; the screen column of its first byte
-sp_bytes:	.ds	1		; bytes in a row
-sp_n:		.ds	1
 sp_left:	.ds	1
-sp_key:		.ds	2		; the picture and shift in the tables
+sp_slots:	.ds	SLOTS * SLOT_BYTES
 
 	.area	_BUFFERS
 ; For a shift of s pixels (1 .. 3): a page with (b << 2s) & FFh, and a page
 ; with b >> (8 - 2s).
 shift_ram:	.ds	6 * 256 + 256
-; sp_keep, then sp_pix 256 bytes on.
-sp_keep:	.ds	2 * SP_STRIDE * SP_MAX_ROWS
-sp_pix = sp_keep + SP_STRIDE * SP_MAX_ROWS
+; The page of the slots in each row lies after the shift tables.
+	.ds	256
+; For each slot the bytes to keep, and the pixels 256 bytes on. Two slots
+; share 512 bytes, 128 apart.
+sp_keep:	.ds	SLOTS / 2 * 512 + 256 + SP_STRIDE * SP_MAX_ROWS
 
 	.area	_CODE
 
@@ -93,24 +107,65 @@ si_carry:
 	ld	a,c
 	cp	#4
 	jr	nz,si_shift
+	ld	a,h
+	ld	(spr_rows_hi),a
+	; The slots: no picture in the tables yet.
+	ld	iy,#sp_slots
+	ld	hl,#sp_keep
+	ld	c,#1
+	ld	b,#SLOTS
+si_slot:
+	ld	SP_PIC(iy),#0xff
+	ld	SP_BIT(iy),c
+	ld	SP_TAB(iy),l
+	ld	SP_TAB + 1(iy),h
+	ld	de,#128
+	sla	c
+	bit	0,b			; 5, 3 and 1 to go: the first of two
+	jr	nz,1$
+	ld	de,#512 - 128
+1$:	add	hl,de
+	ld	de,#SLOT_BYTES
+	add	iy,de
+	djnz	si_slot
 	ld	hl,#ready_all
 	ld	(draw_sprites_hook),hl
 	ret
 
-; Makes the hero ready to be drawn. Only one sprite for now.
+; Makes the sprites ready to be drawn: the actors in the first slots, and
+; the hero in the last.
 ready_all:
+	; Forget the rows of the last frame.
+	ld	iy,#sp_slots
+	ld	b,#SLOTS
+ra_slot:
+	ld	a,SP_LIVE(iy)
+	or	a
+	jr	z,2$
+	ld	SP_LIVE(iy),#0
+	ld	a,(spr_rows_hi)
+	ld	h,a
+	ld	l,SP_TOP(iy)
+	ld	c,SP_N(iy)
+	xor	a
+1$:	ld	(hl),a
+	inc	l
+	dec	c
+	jr	nz,1$
+2$:	ld	de,#SLOT_BYTES
+	add	iy,de
+	djnz	ra_slot
 	call	actors_draw
+	ld	iy,#sp_slots + (SLOTS - 1) * SLOT_BYTES
 	ld	hl,(hero_x)
 	ld	de,(hero_y)
 	ld	a,(hero_sprite)
 	; fall through
 
 ; Makes sprite A, with its top left at world pixel HL, row DE, ready for
-; spr_row; sp_rows is 0 when it is not on the screen.
+; spr_row in the slot IY. Keeps IY.
 sprite_ready:
 	push	af
-	xor	a
-	ld	(sp_rows),a
 	; The screen row: DE - cam_y, from -32 to 223.
 	ex	de,hl
 	ld	bc,(cam_y)
@@ -123,7 +178,7 @@ sprite_ready:
 	jp	nz,sr_out
 	ld	a,l
 	sub	#SP_MAX_ROWS
-	ld	(sp_top),a
+	ld	SP_TOP(iy),a
 	ex	de,hl
 	; The screen column: (HL - cam_x) / 4.
 	ld	bc,(cam_x)
@@ -143,28 +198,22 @@ sprite_ready:
 	ld	a,l
 	cp	#128 - SP_STRIDE
 	jp	nc,sr_out		; at the right edge: not drawn
-	ld	(sp_col),a
+	ld	SP_COL(iy),a
 	pop	af
 	; The sprite.
 	ld	c,a
 	ld	a,(spr_shift)
 	ld	b,a
 	; The same picture at the same shift as last time: the tables stand.
-	ld	hl,#sp_key
 	ld	a,c
-	cp	(hl)
+	cp	SP_PIC(iy)
 	jr	nz,1$
-	inc	hl
 	ld	a,b
-	cp	(hl)
-	jr	nz,1$
-	ld	a,(sp_n)
-	ld	(sp_rows),a
-	ret
+	cp	SP_SHIFT(iy)
+	jp	z,sr_mark
 1$:	ld	a,c
-	ld	(sp_key),a
-	ld	a,b
-	ld	(sp_key + 1),a
+	ld	SP_PIC(iy),a
+	ld	SP_SHIFT(iy),b
 	ld	a,c
 	add	a,a
 	ld	hl,#_sprite_table
@@ -183,19 +232,19 @@ sprite_ready:
 	cp	#SP_MAX_ROWS
 	jr	c,3$
 	ld	a,#SP_MAX_ROWS
-3$:	ld	(sp_n),a
+3$:	ld	SP_N(iy),a
 	inc	hl
 	push	hl
 	pop	ix			; the rows: a mask and pixels a byte
-	ld	de,#sp_keep
+	ld	e,SP_TAB(iy)
+	ld	d,SP_TAB + 1(iy)
 	ld	a,(spr_shift)
 	or	a
 	jr	nz,sr_shifted
 	; Not shifted: keep = NOT mask.
 	ld	a,(spr_wb)
-	ld	(sp_bytes),a
-	ld	a,(sp_n)
-	ld	c,a
+	ld	SP_BYTES(iy),a
+	ld	c,SP_N(iy)
 4$:	push	de
 	ld	a,(spr_wb)
 	ld	b,a
@@ -214,9 +263,7 @@ sprite_ready:
 	call	sr_next_row
 	dec	c
 	jr	nz,4$
-	ld	a,(sp_n)
-	ld	(sp_rows),a
-	ret
+	jp	sr_mark
 	; Shifted by s pixels: each byte splits into this byte and the next,
 	; with the shift pages.
 sr_shifted:
@@ -228,8 +275,8 @@ sr_shifted:
 	ld	h,a			; the page "left" of the shift
 	ld	a,(spr_wb)
 	inc	a
-	ld	(sp_bytes),a
-	ld	a,(sp_n)
+	ld	SP_BYTES(iy),a
+	ld	a,SP_N(iy)
 	ld	(sp_left),a
 sr_srow:	push	de
 	ld	a,(spr_wb)
@@ -272,8 +319,21 @@ sr_cn:	ld	a,#0
 	dec	a
 	ld	(sp_left),a
 	jr	nz,sr_srow
-	ld	a,(sp_n)
-	ld	(sp_rows),a
+	; fall through
+
+; Marks the rows of the slot IY in the page of the rows.
+sr_mark:
+	ld	SP_LIVE(iy),#1
+	ld	a,(spr_rows_hi)
+	ld	h,a
+	ld	l,SP_TOP(iy)
+	ld	b,SP_N(iy)
+	ld	c,SP_BIT(iy)
+1$:	ld	a,(hl)
+	or	c
+	ld	(hl),a
+	inc	l
+	djnz	1$
 	ret
 
 ; DE = the next row of the tables.
@@ -288,29 +348,66 @@ sr_out:
 	pop	af
 	ret
 
-; Puts row A of the ready sprite over screen row C. Keeps C.
+; Puts the sprites of the slots in the bits of A over screen row C, as far
+; as they are in the light. Keeps C and IX.
 spr_row:
+	ld	e,a
+	ld	a,(cur_hi)
+	ld	h,a
+	ld	l,c
+	ld	a,(hl)			; the span of the light in this row
+	add	a,#0x80
+	ld	(sw_first + 1),a
+	inc	h
+	ld	a,(hl)
+	add	a,#0x81
+	ld	(sw_last + 1),a
+	ld	a,e
+	ld	iy,#sp_slots
+sw_slot:
+	srl	a
+	jr	nc,sw_next
+	push	af
+	ld	l,SP_TAB(iy)
+	ld	h,SP_TAB + 1(iy)
+	; The row of the tables: + (C - top) * SP_STRIDE, within 256.
+	ld	a,c
+	sub	SP_TOP(iy)
 	add	a,a
 	add	a,a
-	add	a,a			; * SP_STRIDE
-	ld	hl,#sp_keep
+	add	a,a
 	add	a,l
 	ld	l,a
 	jr	nc,1$
 	inc	h
-1$:	ld	a,(sp_col)
+1$:	ld	a,SP_COL(iy)
 	add	a,#0x80
 	ld	b,a
-	ld	a,(sp_bytes)
-	ld	e,a
-2$:	in	a,(c)
+	ld	e,SP_BYTES(iy)
+sw_byte:
+	ld	a,b
+sw_first:
+	cp	#0
+	jr	c,sw_skip		; left of the light
+sw_last:
+	cp	#0
+	jr	nc,sw_done		; right of it
+	in	a,(c)
 	and	(hl)			; keep
 	inc	h
 	or	(hl)			; pixels, a page on
 	dec	h
 	out	(c),a
+sw_skip:
 	inc	hl
 	inc	b
 	dec	e
-	jr	nz,2$
-	ret
+	jr	nz,sw_byte
+sw_done:
+	pop	af
+sw_next:
+	or	a
+	ret	z
+	ld	de,#SLOT_BYTES
+	add	iy,de
+	jr	sw_slot

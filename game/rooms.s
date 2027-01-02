@@ -18,6 +18,7 @@
 	.globl	countdown
 	.globl	glow_dirty
 	.globl	sound_stone
+	.globl	hero_safe
 
 	.globl	rooms
 	.globl	rooms_init
@@ -49,7 +50,7 @@ q_end:		.ds	2
 
 	.area	_BUFFERS
 rooms:		.ds	ROOMS
-queue:		.ds	1024		; room addresses; the world has at most 512
+queue:		.ds	MAX_ROOMS * 2	; room addresses
 
 	.area	_CODE
 
@@ -161,6 +162,7 @@ take:
 	ld	a,#1
 	ld	(gate_open),a
 1$:	call	sound_stone
+	call	hero_safe
 	; fall through
 
 ; Works out the way to the nearest stone from every room, or to the altar

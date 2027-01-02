@@ -61,7 +61,15 @@ The game avoids it almost always:
    The fade writes a tile row with `OUTI`, `OUTI`, `INC C` and `LD B,n`:
    17 states a byte, with no other memory access.
 
-The torch shrinks as its oil runs out.
+When the camera goes along with the hero, the light stays where it is on the
+screen.
+Then nothing beside it has to be erased, and a frame is a sixth cheaper.
+
+Up to five sprites can be in the light: the hero, its knife and three
+enemies.
+A page with a byte for each screen row tells which sprites are in that row.
+
+Later the torch will shrink as its oil runs out.
 A smaller light is also a cheaper frame.
 
 ## The world
@@ -93,10 +101,7 @@ Chunks that share an edge therefore always join.
 The generator picks a template for each room whose openings match, and its
 tests check that the hero can reach every stone, and cannot pass the gate.
 
-Enemies and small items come from spawn points in the templates.
-A hash of the chunk position and its depth decides what appears there.
-A bit per chunk records that its enemies were beaten or its item taken.
-The stones are placed by the generator in a list.
+The generator places the enemies and the stones, in lists.
 
 Four themes give the regions their look: ruins, catacombs, cisterns and
 mines.
@@ -127,15 +132,37 @@ Only the assembler and the linker of SDCC are used.
 | `harness` | Runs the game on the simulator's CPU without a ROM, for the tests. |
 | `tools`   | Small build tools. |
 
-## Weapons
+## Danger
 
-Each weapon is a row of a table: how it attacks, its damage, its reload
-time, its range or speed, and flags for gravity, piercing, bouncing,
-returning, exploding and burning.
+The hero has eight hearts.
+An enemy, spikes or thorns cost one, and throw the hero up a little.
+Nothing can hurt it again for 45 frames, almost two seconds.
 
-## Enemies
+* A stone fills all hearts.
+* Every fourth enemy that is beaten gives one heart back.
+* Without a heart the hero dies, and wakes where it took the last stone, or
+  at the start.
+  It keeps its stones, and the enemies that it has beaten stay beaten.
+  The end page shows the number of deaths.
 
-Enemies range from a rat, smaller than the hero, to guardians four times
-as wide and four times as high.
-Each kind is a row of a table: size, hit points, speed, damage and
-behavior (walker, flier, hopper, climber, shooter, guardian).
+| Enemy | What it does | Hits |
+|-------|--------------|------|
+| Rat | Walks on its floor, and turns at walls and edges | 1 |
+| Bat | Flies to and fro, and toward the hero | 1 |
+| Spider | Hangs under the ceiling, drops when the hero comes under it, and climbs up again | 2 |
+
+There are about 80 enemies.
+None waits within two rooms of the start, and there are more of them higher
+up.
+Those near the hero are awake, six at most.
+The others do not move, and cost no time.
+
+The knife reaches 12 pixels before the hero.
+It is out for five frames, and can strike again after twelve.
+
+## What comes next
+
+* A guardian for each stone.
+* More weapons: each will be a row of a table, with its damage, its reload
+  time and its range.
+* Oil for the torch.
