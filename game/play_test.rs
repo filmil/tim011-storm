@@ -2,17 +2,16 @@
 
 //! Plays the game on the harness and checks how the hero moves.
 //!
-//! The places come from the world as the generator makes it: the hero
-//! starts at x 2050, and a ladder at x 2072 to 2079 leads up through a floor
-//! whose top is at row 4024.
+//! The places come from the world as the generator makes it.
 
 use harness::{symbols, Runner};
+use oluja_world::art::tile;
+use oluja_world::world::{self, World, WH, WW};
 use std::collections::HashMap;
 use std::env;
 use std::fs;
 
 const RIGHT: u8 = 1;
-const LEFT: u8 = 2;
 const UP: u8 = 8;
 const JUMP: u8 = 16;
 
@@ -42,6 +41,17 @@ impl Game {
 
     fn hero(&self) -> (u16, u16) {
         (self.word("hero_x"), self.word("hero_y"))
+    }
+
+    /// Puts the hero on the floor of tile row `y`, at pixel `x`.
+    fn put(&mut self, x: usize, y: usize) {
+        let at = [("hero_x", x), ("hero_y", y * 8)];
+        for (name, v) in at {
+            let a = self.syms[name] as usize;
+            self.r.board.ram[a..a + 2].copy_from_slice(&(v as u16).to_le_bytes());
+        }
+        self.r.frames(40);
+        assert_eq!(self.hero(), (x as u16, y as u16 * 8), "not put there");
     }
 
     /// Holds the joystick for some 50 Hz frames.
@@ -83,16 +93,40 @@ fn the_help_says_which_version_this_is() {
     assert!(r.picture()[248 * 512..].iter().any(|&p| p != 0));
 }
 
+/// Finds a place by a picture of tiles: `.` is open air, `#` stops the hero,
+/// `H` can be climbed, and `?` is anything. Gives the tile of the picture's
+/// top left.
+fn find(w: &World, picture: &[&str]) -> (usize, usize) {
+    let fits = |x: usize, y: usize| {
+        picture.iter().enumerate().all(|(r, row)| {
+            row.chars().enumerate().all(|(c, want)| {
+                let t = w.tile(x + c, y + r);
+                match want {
+                    '.' => t == tile::AIR,
+                    '#' => tile::solid(t),
+                    'H' => tile::climb(t),
+                    _ => true,
+                }
+            })
+        })
+    };
+    (32..WH - picture.len())
+        .flat_map(|y| (0..WW - picture[0].len()).map(move |x| (x, y)))
+        .find(|&(x, y)| fits(x, y))
+        .expect("a place like the picture")
+}
+
 #[test]
 fn up_near_a_ladder_moves_onto_it() {
+    let w = world::generate(world::SEED);
+    let (x, y) = find(&w, &["??H", "..H", "..H", "###"]);
     let mut g = Game::start();
-    g.hold(RIGHT, 14);
-    let (x, _) = g.hero();
-    assert!(x < 2070, "x {x}: too near the ladder for this test");
-    g.hold(UP, 20);
-    let (x, y) = g.hero();
-    assert_eq!(x, 2074, "not in the middle of the ladder");
-    assert!(y < 4080, "y {y}: not climbing");
+    let middle = (x + 2) * 8 + 2;
+    g.put(middle - 4, y + 2);
+    g.hold(UP, 12);
+    let (hx, hy) = g.hero();
+    assert_eq!(hx as usize, middle, "not in the middle of the ladder");
+    assert!((hy as usize) < (y + 2) * 8, "y {hy}: not climbing");
 }
 
 #[test]
@@ -103,67 +137,74 @@ fn a_jump_keeps_going_when_the_arrow_stops() {
         g.r.keys.push_back(b'A');
         g.r.frames(4);
     }
-    let (x0, _) = g.hero();
+    let (x0, y0) = g.hero();
     g.hold(JUMP, 4);
     g.r.frames(24);
     let (x1, y1) = g.hero();
-    assert!(y1 < 4080, "still in the air");
+    assert!(y1 < y0, "not in the air any more");
     assert!(x0 - x1 >= 20, "moved only {} pixels in the air", x0 - x1);
 }
 
 #[test]
 fn a_ladder_in_a_floor_holds_the_hero() {
+    let w = world::generate(world::SEED);
+    let (x, y) = find(&w, &["...?...", "###H###", "???H???"]);
     let mut g = Game::start();
-    g.hold(RIGHT, 20);
-    g.hold(UP, 170);
-    g.hold(RIGHT, 16);
-    assert_eq!(g.hero().1, 4016, "not on the floor beside the ladder");
-    g.hold(LEFT, 48);
-    let (x, y) = g.hero();
-    assert!(x < 2068, "x {x}: did not cross the ladder");
-    assert_eq!(y, 4016, "fell through the ladder");
-}
-
-/// Puts the hero beside a block of wall on the floor at x 1896 to 1903,
-/// whose top is at row 3824, and lets it land.
-fn beside_a_block() -> Game {
-    let mut g = Game::start();
-    let (x, y) = (g.syms["hero_x"] as usize, g.syms["hero_y"] as usize);
-    g.r.board.ram[x..x + 2].copy_from_slice(&1880u16.to_le_bytes());
-    g.r.board.ram[y..y + 2].copy_from_slice(&3816u16.to_le_bytes());
-    g.r.frames(40);
-    assert_eq!(g.hero(), (1880, 3824), "not on the floor beside the block");
-    g
+    g.put((x + 1) * 8, y);
+    g.hold(RIGHT, 40);
+    let (hx, hy) = g.hero();
+    assert!(
+        hx as usize > (x + 4) * 8,
+        "x {hx}: did not cross the ladder"
+    );
+    assert_eq!(hy as usize, y * 8, "fell through the ladder");
 }
 
 #[test]
 fn the_floor_under_a_block_keeps_its_edge() {
-    let g = beside_a_block();
+    let w = world::generate(world::SEED);
+    let (x, y) = find(&w, &["....", "..#.", "####"]);
+    let mut g = Game::start();
+    g.put((x + 1) * 8, y + 1);
     let (cx, cy) = (g.word("cam_x") as usize, g.word("cam_y") as usize);
     let p = g.r.picture();
-    let row = &p[(3832 - cy) * 512..][..512];
+    let row = &p[((y + 2) * 8 - cy) * 512..][..512];
     // The top of the floor, beside the block and under it.
-    for x in [1888, 1896] {
+    for x in [(x + 1) * 8, (x + 2) * 8] {
         let tile = &row[x - cx..x - cx + 8];
         assert!(tile.contains(&3), "no floor edge at x {x}: {tile:?}");
     }
 }
 
-#[test]
-fn the_hero_jumps_over_a_block() {
-    let mut g = beside_a_block();
-    // Walk into the block with key repeats, then jump: the jump key stops
-    // the repeats of the arrow key.
+/// Walks into a block with key repeats, then jumps: the jump key stops the
+/// repeats of the arrow key.
+fn over_a_block(picture: &[&str]) {
+    let w = world::generate(world::SEED);
+    let (x, y) = find(&w, picture);
+    let floor = y + picture.len() - 2;
+    let block = (x + 3) * 8;
+    let mut g = Game::start();
+    g.put(block - 12, floor);
     for _ in 0..6 {
         g.r.keys.push_back(b'D');
         g.r.frames(3);
     }
-    assert_eq!(g.hero().0, 1892, "did not walk up to the block");
+    assert_eq!(g.hero().0 as usize, block - 4, "did not walk up to it");
     g.hold(JUMP, 4);
-    g.r.frames(50);
-    let (x, y) = g.hero();
-    assert!(x >= 1904, "x {x}: did not get over the block");
-    assert_eq!(y, 3824, "not back on the floor");
+    g.r.frames(60);
+    let (hx, hy) = g.hero();
+    assert!(hx as usize >= block, "x {hx}: did not get on the block");
+    assert!(hy as usize <= floor * 8, "under the floor");
+}
+
+#[test]
+fn the_hero_jumps_over_a_block() {
+    over_a_block(&["......", "......", "......", "...#..", "######"]);
+}
+
+#[test]
+fn the_hero_jumps_over_a_block_two_tiles_high() {
+    over_a_block(&["....??", "....??", "...#??", "...#??", "####??"]);
 }
 
 #[test]

@@ -48,6 +48,17 @@
 	.globl	span_clear
 	.globl	rand
 	.globl	rand_seed
+	.globl	minutes
+	.globl	frame_wait
+	.globl	rooms_init
+	.globl	rooms_update
+	.globl	won
+	.globl	glow_reset
+	.globl	glow_move
+	.globl	glow_paint
+	.globl	map_show
+	.globl	map_want
+	.globl	end_show
 
 VIEW_W = 512			; pixels across
 VIEW_H = 232			; rows above the status line
@@ -66,6 +77,8 @@ frame:		.ds	2
 keys:		.ds	1
 quit:		.ds	1
 rand_seed:	.ds	2
+minutes:	.ds	1		; of play
+min_frames:	.ds	2		; frames of this minute
 
 	.area	_BUFFERS
 gfx_ram:	.ds	3 * 4 * 512 + 256	; full, dim and outer ring sets
@@ -88,16 +101,22 @@ _main:
 	call	screen_clear
 	call	input_init
 	call	sound_init
-	call	mods_clear
 	call	render_init
 	call	sprites_init
+new_game:
+	call	mods_clear
+	call	rooms_init
 	call	hero_init
+	ld	hl,#0
+	ld	(min_frames),hl
+	ld	a,l
+	ld	(minutes),a
 	ld	a,#TORCH_LEVELS - 4
 	ld	(torch_level),a
 	call	camera_jump
 	call	flash_init
 	call	help_show
-	call	hud_init
+	call	show_again
 	call	frame_init
 
 loop:
@@ -108,17 +127,31 @@ loop:
 	ld	a,(help_want)
 	or	a
 	call	nz,help_again
+	ld	a,(map_want)
+	or	a
+	call	nz,map_again
 	call	hero_update
+	call	rooms_update
+	ld	a,(won)
+	or	a
+	jr	nz,the_end
 	call	camera_follow
 	call	flash_update
 	call	window_place
+	call	glow_move
 	call	render_window
+	call	glow_paint
 	call	hud_update
 	call	frame_wait
+	call	clock
 	ld	hl,(frame)
 	inc	hl
 	ld	(frame),hl
 	jr	loop
+
+the_end:
+	call	end_show
+	jr	new_game
 
 done:
 	call	screen_clear
@@ -129,8 +162,36 @@ help_again:
 	xor	a
 	ld	(help_want),a
 	call	help_show
+	; fall through
+
+; Draws the game on a screen that was cleared.
+show_again:
 	call	hud_init
+	call	glow_reset
 	jp	span_clear
+
+; Shows the map, then draws the game anew.
+map_again:
+	xor	a
+	ld	(map_want),a
+	call	map_show
+	jr	show_again
+
+; Counts the minutes of play.
+clock:
+	ld	hl,(min_frames)
+	inc	hl
+	ld	(min_frames),hl
+	ld	de,#60 * 25
+	or	a
+	sbc	hl,de
+	ret	c
+	ld	(min_frames),hl		; 0
+	ld	hl,#minutes
+	inc	(hl)
+	ret	nz
+	dec	(hl)			; 255 at most
+	ret
 
 ; The game runs at 25 frames a second: timer 1 of the HD64180 (PRT1)
 ; counts down at the clock / 20 and sets its flag every 40 ms. The

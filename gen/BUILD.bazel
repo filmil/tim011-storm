@@ -1,20 +1,29 @@
 # SPDX-License-Identifier: Apache-2.0
 
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 
 package(default_visibility = ["//visibility:public"])
+
+# The world and the pictures. The tests of the game use it too.
+rust_library(
+    name = "oluja_world",
+    srcs = glob(
+        ["*.rs"],
+        exclude = ["main.rs"],
+    ),
+)
 
 # The world generator. It writes all game data as assembly.
 rust_binary(
     name = "gen",
-    srcs = glob(["*.rs"]),
-    crate_root = "main.rs",
+    srcs = ["main.rs"],
+    deps = [":oluja_world"],
 )
 
 rust_test(
     name = "gen_test",
     size = "small",
-    crate = ":gen",
+    crate = ":oluja_world",
 )
 
 # The world and the pictures, for the game.

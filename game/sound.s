@@ -7,6 +7,7 @@
 
 	.globl	sound_init
 	.globl	sound_thunder
+	.globl	sound_stone
 
 AY_SEL = 0xfc
 AY_DATA = 0xf4
@@ -40,7 +41,14 @@ sound_thunder:
 	ld	hl,#thunder
 	jr	ay_list
 
+; A clear tone that fades: a stone is taken.
+sound_stone:
+	ld	hl,#chime
+	jr	ay_list
+
 quiet:
 	.db	7,0x3f, 8,0, 9,0, 10,0, 0xff
+chime:
+	.db	0,0x50, 1,0, 7,0x3e, 8,0x10, 11,0, 12,0x10, 13,0, 0xff
 thunder:
 	.db	6,31, 7,0x37, 8,0x10, 11,0, 12,0x40, 13,0, 0xff

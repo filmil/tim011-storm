@@ -20,6 +20,9 @@ z80_com(
         "actors.s",
         "flash.s",
         "hud.s",
+        "rooms.s",
+        "glow.s",
+        "map.s",
         "sound.s",
         "//gen:world.s",
     ],
@@ -52,5 +55,27 @@ rust_test(
         "MAP": "$(rootpath :oluja.map)",
         "VERSION": "$(rootpath //build:version)",
     },
-    deps = ["//harness"],
+    deps = [
+        "//gen:oluja_world",
+        "//harness",
+    ],
+)
+
+# Wins the game on the harness.
+rust_test(
+    name = "win_test",
+    size = "medium",
+    srcs = ["win_test.rs"],
+    data = [
+        ":oluja.com",
+        ":oluja.map",
+    ],
+    env = {
+        "GAME": "$(rootpath :oluja.com)",
+        "MAP": "$(rootpath :oluja.map)",
+    },
+    deps = [
+        "//gen:oluja_world",
+        "//harness",
+    ],
 )

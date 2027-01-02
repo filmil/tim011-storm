@@ -18,6 +18,9 @@ build --@rules_rust//:clippy_flags=-Dwarnings
 build --aspects=@rules_rust//rust:defs.bzl%rustfmt_aspect
 build --output_groups=+rustfmt_checks
 
+# The tests run the game on a simulated CPU, which is slow without this.
+build --@rules_rust//rust/settings:extra_rustc_flag=-Copt-level=3
+
 test --test_output=errors
 
 # Local settings.

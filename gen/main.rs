@@ -9,22 +9,12 @@
 //!
 //! `--map` draws the whole world at one pixel a tile, for looking at it.
 
-// Tile grids are indexed by row and column throughout.
-#![allow(clippy::needless_range_loop)]
-
-mod art;
-mod emit;
-mod png;
-mod world;
-
+use oluja_world::{emit, png, world};
 use std::process::ExitCode;
-
-/// The seed of the released world.
-const SEED: u64 = 2027;
 
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let mut seed = SEED;
+    let mut seed = world::SEED;
     let mut outputs = Vec::new();
     let mut i = 0;
     while i < args.len() {
