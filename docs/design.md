@@ -107,7 +107,7 @@ mines.
   stone, and for the altar when the gate is open.
   A search over the rooms works the arrows out for all rooms when a stone is
   taken.
-* Every room has a torch on its wall.
+* Almost every room has a torch on its wall.
   It lights when the hero comes, and is seen in the dark from then on.
   The stones glow in the dark too, and are seen from far away.
 * M shows a map of the rooms that the hero has seen.

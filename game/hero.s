@@ -81,6 +81,7 @@ hero_init:
 	ld	(hero_sub),a
 	ld	(hero_dir),a
 	ld	(hero_hurt),a
+	ld	(jump_latch),a
 	ld	(air_dx),a
 	ret
 
