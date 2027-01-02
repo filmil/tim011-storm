@@ -10,7 +10,7 @@
 	.globl	room_here
 	.globl	_room_edges
 	.globl	_chunk_map
-	.globl	_tmpl_meta
+	.globl	_tmpl_flags
 	.globl	_tmpl_glow
 	.globl	text_page
 	.globl	screen_clear
@@ -111,11 +111,7 @@ room_draw:
 	add	hl,bc
 	ld	a,(hl)
 	ld	(mp_glow),a
-	ld	h,b
-	ld	l,c
-	add	hl,hl
-	add	hl,hl
-	ld	bc,#_tmpl_meta + 3
+	ld	hl,#_tmpl_flags
 	add	hl,bc
 	ld	a,(hl)
 	and	#F_HALL

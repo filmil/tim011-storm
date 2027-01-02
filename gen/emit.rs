@@ -21,7 +21,7 @@ pub fn pack(px: &[u8]) -> u8 {
 pub const TORCH_LEVELS: usize = 8;
 
 pub fn torch_radius(level: usize) -> usize {
-    24 + 8 * level
+    24 + 4 * level
 }
 
 /// The half widths in bytes of the three rings of the light, for each row
@@ -126,16 +126,11 @@ pub fn assembly(w: &World) -> String {
             }
         }
     }
-    tiles.resize(256 * 32, 0);
     db(&mut s, &tiles);
 
-    s.push_str("\n; Template spawn points, item spot and flags.\n_tmpl_meta::\n");
-    let mut meta = Vec::new();
-    for t in &w.templates {
-        meta.extend([t.spawn[0], t.spawn[1], t.item, t.flags]);
-    }
-    meta.resize(256 * 4, world::NONE);
-    db(&mut s, &meta);
+    s.push_str("\n; The flags of each template.\n_tmpl_flags::\n");
+    let flags: Vec<u8> = w.templates.iter().map(|t| t.flags).collect();
+    db(&mut s, &flags);
 
     s.push_str("\n; The theme of each chunk row and group of eight columns.\n_theme_map::\n");
     db(&mut s, &w.themes);
@@ -173,6 +168,11 @@ pub fn assembly(w: &World) -> String {
         db(&mut s, &[xl, xh, yl, yh, p.kind, p.arg]);
     }
     db(&mut s, &[0, 0, 0, 0, 0, 0]);
+
+    s.push_str("\n; The enemies: tile column, tile row, kind.\n_enemies::\n");
+    for e in &w.enemies {
+        db(&mut s, &[e.x, e.y, e.kind]);
+    }
 
     let sprites = art::sprites();
     s.push_str(
@@ -235,6 +235,12 @@ pub fn include(w: &World) -> String {
     eq("STONES", world::HALLS);
     let altar = w.placed.iter().find(|p| p.kind == world::place::ALTAR);
     eq("ALTAR_X", altar.map_or(0, |p| p.x as usize));
+    eq("MAX_ROOMS", world::MAX_ROOMS);
+    eq("ENEMIES", w.enemies.len());
+    eq("EN_RAT", world::enemy::RAT as usize);
+    eq("EN_BAT", world::enemy::BAT as usize);
+    eq("EN_SPIDER", world::enemy::SPIDER as usize);
+    eq("HP_FULL", world::HP_FULL);
     eq("E_LEFT", world::L as usize);
     eq("E_RIGHT", world::R as usize);
     eq("E_UP", world::U as usize);

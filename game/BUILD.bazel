@@ -61,6 +61,25 @@ rust_test(
     ],
 )
 
+# The enemies, the knife, and what hurts.
+rust_test(
+    name = "danger_test",
+    size = "small",
+    srcs = ["danger_test.rs"],
+    data = [
+        ":oluja.com",
+        ":oluja.map",
+    ],
+    env = {
+        "GAME": "$(rootpath :oluja.com)",
+        "MAP": "$(rootpath :oluja.map)",
+    },
+    deps = [
+        "//gen:oluja_world",
+        "//harness",
+    ],
+)
+
 # Wins the game on the harness.
 rust_test(
     name = "win_test",

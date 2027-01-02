@@ -47,8 +47,8 @@
 	.globl	win_ry
 	.globl	win_top
 	.globl	spr_row
-	.globl	sp_top
-	.globl	sp_rows
+	.globl	spr_rows_hi
+	.globl	cur_hi
 	.globl	draw_sprites_hook
 	.globl	out_span
 	.globl	erase_span
@@ -109,6 +109,10 @@ cur_bot:	.ds	1
 cur_n:		.ds	1		; their number, 0 when none
 prev_top:	.ds	1		; the rows lit in the last frame
 prev_bot:	.ds	1
+still:		.ds	1		; set when the light did not move on the screen
+last_cc:	.ds	1		; where it was in the last frame drawn
+last_cr:	.ds	1
+last_ok:	.ds	1		; and set when that frame had no picture
 redraw:		.ds	1		; set to draw the light in the next frame
 key:		.ds	KEY_BYTES	; what the last frame drawn was made of
 zeros:		.ds	RUN_BYTES	; black, for erasing
@@ -137,6 +141,7 @@ span_clear:
 	ld	(prev_top),a
 	xor	a
 	ld	(prev_bot),a
+	ld	(last_ok),a
 	inc	a
 	ld	(redraw),a
 	ret
@@ -249,8 +254,11 @@ render_window:
 	ld	hl,(draw_sprites_hook)
 	call	call_hl			; the sprites, ready for spr_row
 	call	fill_cache
+	call	place_same
 	call	fill_buffer
-	call	erase_old
+	ld	a,(still)
+	or	a
+	call	z,erase_old
 	; The spans of this frame become the old ones.
 	ld	a,(cur_hi)
 	ld	b,a
@@ -266,6 +274,46 @@ render_window:
 
 call_hl:
 	jp	(hl)
+
+; Sets still when the light is where it was on the screen, as it is when
+; the camera goes along with the hero. Its spans are the old ones then, so
+; nothing beside it is to be erased. Not after a lightning picture.
+place_same:
+	ld	hl,#last_cc
+	ld	b,#1
+	ld	a,(win_cc)
+	cp	(hl)
+	jr	z,1$
+	ld	b,#0
+	ld	(hl),a
+1$:	inc	hl
+	ld	a,(win_cr)
+	cp	(hl)
+	jr	z,2$
+	ld	b,#0
+	ld	(hl),a
+2$:	inc	hl
+	ld	a,(hl)
+	and	b
+	ld	b,a
+	ld	a,(flash_on)
+	or	a
+	ld	(hl),#1
+	jr	z,3$
+	ld	(hl),#0
+	ld	b,#0
+3$:	ld	a,b
+	ld	(still),a
+	or	a
+	ret	z
+	; The old spans are those of this frame.
+	ld	a,(cur_hi)
+	ld	b,a
+	ld	a,(prev_hi)
+	ld	(cur_hi),a
+	ld	a,b
+	ld	(prev_hi),a
+	ret
 
 ; NZ when anything drawn in the light differs from the last frame drawn,
 ; or redraw was set.
@@ -313,6 +361,8 @@ key_byte:
 ; win_ry. The width table starts at the middle row.
 make_shape:
 	ld	(shape_level),a
+	ld	hl,#last_ok
+	ld	(hl),#0
 	add	a,a
 	ld	hl,#_torch_table
 	call	index_a
@@ -901,13 +951,10 @@ fill_buffer:
 	jr	z,6$
 	ld	a,#fd_go - fd_old
 6$:	ld	(fd_flash + 1),a
-	; The rows with a sprite: spr_row puts it over them once drawn.
-	ld	a,(sp_top)
+	; The rows with sprites: spr_row puts them over the light once drawn.
+	ld	a,(spr_rows_hi)
 	ld	(fb_spr + 1),a
 	ld	(fr_spr + 1),a
-	ld	a,(sp_rows)
-	ld	(fb_sprn + 1),a
-	ld	(fr_sprn + 1),a
 
 	; The constants.
 	ld	hl,(cache_tx0)
@@ -1258,11 +1305,11 @@ fd_end:	ld	sp,(save_sp)
 	out	(c),a
 	dec	d
 	jr	nz,5$
-6$:	ld	a,c
-fb_spr:	sub	#0			; the top row of the sprite
-fb_sprn:
-	cp	#0			; its rows
-	call	c,spr_row
+6$:	ld	l,c
+fb_spr:	ld	h,#0			; the page of the slots in each row
+	ld	a,(hl)
+	or	a
+	call	nz,spr_row
 	jp	fb_next
 
 ; The common rows: runs from a table, straight to the screen, no lightning
@@ -1291,6 +1338,29 @@ fr_start:
 	ld	(fr_cache + 1),hl
 	ld	a,(fb_n)
 	ld	(fr_n + 1),a
+	ld	hl,#fr_row
+	ld	a,(still)
+	or	a
+	jr	z,1$
+	xor	a
+	ld	(fr_lz + 1),a		; nothing to erase
+	ld	a,(win_cc)
+	add	a,#0x81
+	ld	(fr_fcc + 1),a
+	ld	hl,#fr_same
+1$:	ld	(fr_loop + 1),hl
+	jp	(hl)
+
+; A row of a light that did not move: no span to work out or to erase.
+fr_same:
+	ld	a,(fr_s + 1)
+	ld	c,a
+	ld	a,0(ix)
+	or	a
+	jp	m,fr_next
+fr_fcc:	add	a,#0			; win_cc + 81h
+	ld	b,a
+	jp	fr_right
 fr_row:
 	ld	d,0(ix)			; outer half width less one
 	bit	7,d
@@ -1351,7 +1421,8 @@ fr_go:
 	out	(c),a
 	dec	h
 	jr	nz,3$
-4$:	; The cache byte of the right tile.
+4$:
+fr_right:				; the cache byte of the right tile
 	ld	a,8(ix)
 fr_shift:
 	add	a,#0
@@ -1379,10 +1450,32 @@ fr_fy:	ld	e,#0			; the row in the pictures, right byte
 	ld	h,a
 	outd
 fr_r5:	ld	a,2(ix)
-	or	a
-	jr	z,fr_r4
+	srl	a			; two tiles a turn
+	jr	nc,16$
+	pop	hl
+	ld	a,l
+	add	a,e
+	ld	l,a
+	ld	a,h
+	add	a,#OUTER_PAGE
+	ld	h,a
+	outd
+	outd
+	ld	a,2(ix)
+	srl	a
+16$:	jr	z,fr_r4
 	ld	d,a
-6$:	pop	hl
+6$:
+	pop	hl
+	ld	a,l
+	add	a,e
+	ld	l,a
+	ld	a,h
+	add	a,#OUTER_PAGE
+	ld	h,a
+	outd
+	outd
+	pop	hl
 	ld	a,l
 	add	a,e
 	ld	l,a
@@ -1394,10 +1487,32 @@ fr_r5:	ld	a,2(ix)
 	dec	d
 	jr	nz,6$
 fr_r4:	ld	a,3(ix)
-	or	a
-	jr	z,fr_r3
+	srl	a			; two tiles a turn
+	jr	nc,17$
+	pop	hl
+	ld	a,l
+	add	a,e
+	ld	l,a
+	ld	a,h
+	add	a,#DIM_PAGE
+	ld	h,a
+	outd
+	outd
+	ld	a,3(ix)
+	srl	a
+17$:	jr	z,fr_r3
 	ld	d,a
-7$:	pop	hl
+7$:
+	pop	hl
+	ld	a,l
+	add	a,e
+	ld	l,a
+	ld	a,h
+	add	a,#DIM_PAGE
+	ld	h,a
+	outd
+	outd
+	pop	hl
 	ld	a,l
 	add	a,e
 	ld	l,a
@@ -1436,10 +1551,32 @@ fr_r3:	ld	a,4(ix)
 	dec	d
 	jr	nz,9$
 fr_r2:	ld	a,5(ix)
-	or	a
-	jr	z,fr_r1
+	srl	a			; two tiles a turn
+	jr	nc,20$
+	pop	hl
+	ld	a,l
+	add	a,e
+	ld	l,a
+	ld	a,h
+	add	a,#DIM_PAGE
+	ld	h,a
+	outd
+	outd
+	ld	a,5(ix)
+	srl	a
+20$:	jr	z,fr_r1
 	ld	d,a
-10$:	pop	hl
+10$:
+	pop	hl
+	ld	a,l
+	add	a,e
+	ld	l,a
+	ld	a,h
+	add	a,#DIM_PAGE
+	ld	h,a
+	outd
+	outd
+	pop	hl
 	ld	a,l
 	add	a,e
 	ld	l,a
@@ -1451,10 +1588,32 @@ fr_r2:	ld	a,5(ix)
 	dec	d
 	jr	nz,10$
 fr_r1:	ld	a,6(ix)
-	or	a
-	jr	z,fr_r0
+	srl	a			; two tiles a turn
+	jr	nc,21$
+	pop	hl
+	ld	a,l
+	add	a,e
+	ld	l,a
+	ld	a,h
+	add	a,#OUTER_PAGE
+	ld	h,a
+	outd
+	outd
+	ld	a,6(ix)
+	srl	a
+21$:	jr	z,fr_r0
 	ld	d,a
-11$:	pop	hl
+11$:
+	pop	hl
+	ld	a,l
+	add	a,e
+	ld	l,a
+	ld	a,h
+	add	a,#OUTER_PAGE
+	ld	h,a
+	outd
+	outd
+	pop	hl
 	ld	a,l
 	add	a,e
 	ld	l,a
@@ -1487,11 +1646,11 @@ fr_lz:	ld	a,#0			; black bytes on the left
 	out	(c),a
 	dec	d
 	jr	nz,12$
-14$:	ld	a,c
-fr_spr:	sub	#0			; the top row of the sprite
-fr_sprn:
-	cp	#0			; its rows
-	call	c,spr_row
+14$:	ld	l,c
+fr_spr:	ld	h,#0			; the page of the slots in each row
+	ld	a,(hl)
+	or	a
+	call	nz,spr_row
 fr_next:
 	ld	de,#SEG
 	add	ix,de
@@ -1510,7 +1669,8 @@ fr_next:
 	ld	hl,#fr_n + 1
 	dec	(hl)
 fr_n:	ld	a,#0			; the count lives here
-	jp	nz,fr_row
+fr_loop:
+	jp	nz,fr_row		; or fr_same
 	ret
 fr_empty:
 	ld	a,(fr_s + 1)

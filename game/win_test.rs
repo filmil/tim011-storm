@@ -97,6 +97,8 @@ struct Player {
     /// Clock states of the dark frames: in all, and the longest.
     states: u64,
     longest: u64,
+    /// Hearts lost on the way.
+    lost: u32,
 }
 
 impl Player {
@@ -118,6 +120,7 @@ impl Player {
             slow: 0,
             states: 0,
             longest: 0,
+            lost: 0,
         }
     }
 
@@ -134,10 +137,12 @@ impl Player {
         self.r.board.joystick = joystick;
         let frame = self.word("frame");
         let begin = self.r.cycles;
+        let hp = self.byte("hero_hp");
         for _ in 0..10_000 {
             self.r.run(1000);
             if self.word("frame") != frame || self.byte("won") != 0 {
                 self.frames += 1;
+                self.lost += u32::from(self.byte("hero_hp") < hp);
                 if self.byte("flash_on") == 0 {
                     self.dark += 1;
                     // The game waits for the end of a shorter frame.
@@ -369,6 +374,8 @@ fn the_game_can_be_won() {
         p.longest,
         FRAME * 2
     );
+    println!("{} hearts lost, {} deaths", p.lost, p.byte("deaths"));
+    assert!(p.lost > 0, "no danger on the way");
     // A frame that takes longer than 40 ms is late, and the next one starts
     // at once. On the whole the game must run at 22 frames a second or more.
     let states = p.states / u64::from(p.dark);
@@ -382,8 +389,8 @@ fn the_game_can_be_won() {
     p.r.frames(60);
     p.r.keys.push_back(b'Q');
     p.r.frames(40);
-    let all = ["stones", "won", "gate_open", "minutes"].map(|n| p.byte(n));
-    assert_eq!(all, [0; 4], "not a new game");
+    let all = ["stones", "won", "gate_open", "minutes", "kills"].map(|n| p.byte(n));
+    assert_eq!(all, [0; 5], "not a new game");
     let start = (i32::from(w.start.0), i32::from(w.start.1));
     assert_eq!(p.tile(), start, "the hero is not at the start");
     let frame = p.word("frame");

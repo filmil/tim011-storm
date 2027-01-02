@@ -31,7 +31,10 @@ Press H in the game to see it again.
 The arrow keys walk and climb, and Space jumps.
 M shows a map of the rooms you have seen.
 The arrow on the status line shows the way to the next stone.
-There are no enemies yet.
+F or Return strikes with the knife.
+Rats, bats and spiders wait in the dark, and spikes hurt too.
+A stone makes you well, and after a death you wake where you took the last
+one.
 
 ## Build it
 

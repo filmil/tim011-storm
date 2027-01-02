@@ -59,11 +59,20 @@
 	.globl	map_show
 	.globl	map_want
 	.globl	end_show
+	.globl	death_show
+	.globl	deaths
+	.globl	hero_dead
+	.globl	hero_revive
+	.globl	actors_init
+	.globl	actors_sleep
+	.globl	actors_update
 
 VIEW_W = 512			; pixels across
 VIEW_H = 232			; rows above the status line
-DEAD_L = 200			; the hero stays between these screen columns
-DEAD_R = 304
+; The hero stays between these screen columns. Both are 2 past a byte: so
+; the light stands still on the screen when the camera goes along.
+DEAD_L = 202
+DEAD_R = 302
 DEAD_T = 84			; and these screen rows
 DEAD_B = 140
 
@@ -78,6 +87,7 @@ keys:		.ds	1
 quit:		.ds	1
 rand_seed:	.ds	2
 minutes:	.ds	1		; of play
+deaths:		.ds	1
 min_frames:	.ds	2		; frames of this minute
 
 	.area	_BUFFERS
@@ -107,11 +117,13 @@ new_game:
 	call	mods_clear
 	call	rooms_init
 	call	hero_init
+	call	actors_init
 	ld	hl,#0
 	ld	(min_frames),hl
 	ld	a,l
 	ld	(minutes),a
-	ld	a,#TORCH_LEVELS - 4
+	ld	(deaths),a
+	ld	a,#TORCH_LEVELS - 1
 	ld	(torch_level),a
 	call	camera_jump
 	call	flash_init
@@ -135,6 +147,10 @@ loop:
 	ld	a,(won)
 	or	a
 	jr	nz,the_end
+	call	actors_update
+	ld	a,(hero_dead)
+	or	a
+	call	nz,death
 	call	camera_follow
 	call	glow_move		; before a flash covers the screen
 	call	flash_update
@@ -149,9 +165,22 @@ loop:
 	ld	(frame),hl
 	jr	loop
 
+; The hero has no heart left: it wakes where it took the last stone.
+death:
+	ld	hl,#deaths
+	inc	(hl)
+	jr	nz,1$
+	dec	(hl)			; 255 at most
+1$:	call	death_show
+	call	hero_revive
+	call	actors_sleep
+	call	camera_jump
+	call	flash_init
+	jp	show_again
+
 the_end:
 	call	end_show
-	jr	new_game
+	jp	new_game
 
 done:
 	call	screen_clear

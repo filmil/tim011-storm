@@ -11,7 +11,7 @@ use crate::art::tile::{self, *};
 use std::collections::{HashMap, VecDeque};
 
 /// The seed of the released world.
-pub const SEED: u64 = 2027;
+pub const SEED: u64 = 2119;
 
 /// Chunks across and down.
 pub const CW: usize = 24;
@@ -46,8 +46,11 @@ pub const HALLS: usize = REGIONS * REGION_HALLS;
 /// The most rooms between the main way and a hall.
 pub const MAX_BRANCH: usize = 3;
 
-/// No spawn point.
+/// The mark of a template without a torch or a stone.
 pub const NONE: u8 = 0xff;
+
+/// The most rooms that the search for the way in the game has room for.
+pub const MAX_ROOMS: usize = 256;
 
 /// Kinds of things placed by the generator.
 pub mod place {
@@ -87,10 +90,6 @@ pub type Tiles = [[u8; 8]; 8];
 #[derive(Clone, PartialEq)]
 pub struct Template {
     pub tiles: Tiles,
-    /// Spawn points: row * 8 + column, with the size class in bits 6 and 7.
-    pub spawn: [u8; 2],
-    /// Where a small item may lie.
-    pub item: u8,
     pub flags: u8,
 }
 
@@ -108,6 +107,30 @@ pub struct Placed {
     pub arg: u8,
 }
 
+/// An enemy and the tile where it waits for the hero.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Enemy {
+    pub x: u8,
+    pub y: u8,
+    pub kind: u8,
+}
+
+/// Kinds of enemies.
+pub mod enemy {
+    /// Walks on its floor.
+    pub const RAT: u8 = 1;
+    /// Flies.
+    pub const BAT: u8 = 2;
+    /// Hangs under the ceiling and drops.
+    pub const SPIDER: u8 = 3;
+}
+
+/// The hearts of a hero that is well.
+pub const HP_FULL: usize = 8;
+
+/// The most enemies the game can keep in mind.
+pub const MAX_ENEMIES: usize = 120;
+
 pub struct World {
     pub templates: Vec<Template>,
     /// The template of each chunk, row by row.
@@ -117,6 +140,7 @@ pub struct World {
     /// The theme of each chunk row and group of eight chunk columns.
     pub themes: Vec<u8>,
     pub placed: Vec<Placed>,
+    pub enemies: Vec<Enemy>,
     pub start: (u16, u16),
 }
 
@@ -456,58 +480,6 @@ fn hang_torch(t: &mut Tiles, rng: &mut Rng) {
     }
 }
 
-/// Picks spawn points and an item spot, among the places the hero can reach
-/// from the openings of the chunk.
-fn points(t: &Tiles, edges: u8, rng: &mut Rng) -> ([u8; 2], u8) {
-    let g = TemplateGrid(t, edges);
-    let mut seen = [false; 64];
-    for e in [L, R, U, D] {
-        if edges & e != 0 {
-            for (i, s) in reach(&g, 8, 8, entry(e)).into_iter().enumerate() {
-                seen[i] |= s;
-            }
-        }
-    }
-    let mut stands = Vec::new();
-    for r in 0..7i32 {
-        for c in 0..7i32 {
-            let reached = seen[(r * 8 + c) as usize];
-            if reached && free(&g, c, r) && tile::solid(g.at(c, r + 1)) && !tile::climb(g.at(c, r))
-            {
-                // Size class: how much room there is above.
-                let mut up = 0;
-                while up < 4 && free(&g, c, r - up) {
-                    up += 1;
-                }
-                let class = match up {
-                    0..=1 => 0u8,
-                    2 => 1,
-                    _ => 2,
-                };
-                stands.push(((r * 8 + c) as u8) | class << 6);
-            }
-        }
-    }
-    let mut spawn = [NONE; 2];
-    let mut item = NONE;
-    if !stands.is_empty() {
-        spawn[0] = stands[rng.below(stands.len())];
-        if stands.len() > 3 && rng.chance(40) {
-            spawn[1] = stands[rng.below(stands.len())];
-        }
-        item = stands[rng.below(stands.len())] & 0x3f;
-        // A reachable spot on a ledge is better.
-        for r in 0..6usize {
-            for c in 0..7usize {
-                if seen[r * 8 + c] && t[r][c] == AIR && t[r + 1][c] == PLAT && rng.chance(60) {
-                    item = (r * 8 + c) as u8;
-                }
-            }
-        }
-    }
-    (spawn, item)
-}
-
 /// The variants of each edge combination.
 pub const VARIANTS: usize = 11;
 
@@ -522,25 +494,13 @@ fn standard(edges: u8, variant: usize, rng: &mut Rng) -> Template {
         roughen(&mut t, edges, rng);
         if template_ok(&t, edges) {
             hang_torch(&mut t, rng);
-            let (spawn, item) = points(&t, edges, rng);
-            return Template {
-                tiles: t,
-                spawn,
-                item,
-                flags: 0,
-            };
+            return Template { tiles: t, flags: 0 };
         }
     }
     let mut t = bare(edges, rope);
     hang_torch(&mut t, rng);
     assert!(template_ok(&t, edges), "bare template {edges} fails");
-    let (spawn, item) = points(&t, edges, rng);
-    Template {
-        tiles: t,
-        spawn,
-        item,
-        flags: 0,
-    }
+    Template { tiles: t, flags: 0 }
 }
 
 /// Solid rock. It has a wall on its right where a room is there, and at its
@@ -555,19 +515,12 @@ fn rock(right: bool, below: bool) -> Template {
     if below {
         tiles[7] = [WALL; 8];
     }
-    Template {
-        tiles,
-        spawn: [NONE; 2],
-        item: NONE,
-        flags: 0,
-    }
+    Template { tiles, flags: 0 }
 }
 
 fn open_air() -> Template {
     Template {
         tiles: [[AIR; 8]; 8],
-        spawn: [NONE; 2],
-        item: NONE,
         flags: F_SURFACE,
     }
 }
@@ -614,11 +567,8 @@ fn surface(variant: usize, down: bool, rng: &mut Rng) -> Template {
         }
         t[7][3] = LADDER;
     }
-    let (spawn, item) = points(&t, L | R, rng);
     Template {
         tiles: t,
-        spawn,
-        item,
         flags: F_SURFACE,
     }
 }
@@ -711,8 +661,6 @@ fn hall(design: usize, doors: Doors) -> Vec<Template> {
             }
             out.push(Template {
                 tiles: t,
-                spawn: [NONE; 2],
-                item: NONE,
                 flags: F_HALL,
             });
         }
@@ -745,8 +693,6 @@ fn altar() -> Vec<Template> {
         .into_iter()
         .map(|tiles| Template {
             tiles,
-            spawn: [NONE; 2],
-            item: NONE,
             flags: F_SURFACE,
         })
         .collect()
@@ -935,6 +881,82 @@ fn side_way(
         }
     }
     None
+}
+
+/// The number of rooms from `from` to every room, by the edges.
+fn distances(w: &World, from: Cell) -> Vec<Option<usize>> {
+    let mut out = vec![None; CW * CH];
+    out[from.1 * CW + from.0] = Some(0);
+    let mut queue = VecDeque::from([from]);
+    while let Some((x, y)) = queue.pop_front() {
+        let d = out[y * CW + x].unwrap();
+        for (bit, nx, ny) in [
+            (L, x.wrapping_sub(1), y),
+            (R, x + 1, y),
+            (U, x, y.wrapping_sub(1)),
+            (D, x, y + 1),
+        ] {
+            if w.edges[y * CW + x] & bit != 0 && out[ny * CW + nx].is_none() {
+                out[ny * CW + nx] = Some(d + 1);
+                queue.push_back((nx, ny));
+            }
+        }
+    }
+    out
+}
+
+/// Puts enemies into the rooms: none within two rooms of the start, and more
+/// of them higher up. The rooms come in the order of the way.
+fn place_enemies(w: &World, regions: &[Region], rng: &mut Rng) -> Vec<Enemy> {
+    let mut out = Vec::new();
+    for (level, plan) in regions.iter().enumerate() {
+        let sides = plan.halls.iter().flat_map(|h| h.side.iter().skip(1));
+        for &(cx, cy) in plan.way.iter().chain(sides) {
+            if rng.chance(34 + 8 * level) {
+                let first = rng.below(3);
+                out.extend((0..3).find_map(|k| spot(w, cx, cy, (first + k) % 3, rng)));
+            }
+        }
+        // The halls have bats, and a rat.
+        for hall in &plan.halls {
+            let (cx, cy) = hall.at;
+            out.extend(spot(w, cx + 1 + rng.below(2), cy + 1, 0, rng));
+            for _ in 0..1 + level / 2 {
+                out.extend(spot(w, cx + 1 + rng.below(2), cy, 1, rng));
+            }
+        }
+    }
+    let far = distances(w, (w.start.0 as usize / 8, w.start.1 as usize / 8));
+    out.retain(|e| far[e.y as usize / 8 * CW + e.x as usize / 8] > Some(2));
+    out
+}
+
+/// A place for an enemy in a room: 0 a rat, 1 a bat, 2 a spider.
+fn spot(w: &World, cx: usize, cy: usize, kind: usize, rng: &mut Rng) -> Option<Enemy> {
+    let t = |c: usize, r: usize| w.tile(cx * 8 + c, cy * 8 + r);
+    let air = |c: usize, r: usize| t(c, r) == AIR || t(c, r) == TORCH;
+    let c0 = rng.below(7);
+    let (c, r, kind) = (0..7).map(|i| (c0 + i) % 7).find_map(|c| match kind {
+        // A floor of three tiles to walk on.
+        0 => (c < 5 && (c..c + 3).all(|c| air(c, 6) && tile::solid(t(c, 7)))).then_some((
+            c,
+            6,
+            enemy::RAT,
+        )),
+        // Room to come down to the hero.
+        1 => (c < 6 && (c..c + 2).all(|c| (2..7).all(|r| air(c, r)))).then_some((c, 2, enemy::BAT)),
+        _ => {
+            let top = (0..3).find(|&r| air(c, r))?;
+            // The ceiling must be solid, and nothing in its way down.
+            let over = w.tile(cx * 8 + c, cy * 8 + top - 1);
+            (tile::solid(over) && (top..7).all(|r| air(c, r))).then_some((c, top, enemy::SPIDER))
+        }
+    })?;
+    Some(Enemy {
+        x: (cx * 8 + c) as u8,
+        y: (cy * 8 + r) as u8,
+        kind,
+    })
 }
 
 /// Joins two chunks that share an edge.
@@ -1136,14 +1158,17 @@ pub fn generate(seed: u64) -> World {
     // Themes: the region of each chunk row.
     let themes = (0..CH).flat_map(|y| [band(y) as u8; MAP_W / 8]).collect();
 
-    World {
+    let mut world = World {
         templates,
         chunks,
         edges,
         themes,
         placed,
+        enemies: Vec::new(),
         start,
-    }
+    };
+    world.enemies = place_enemies(&world, &regions, &mut rng);
+    world
 }
 
 impl Grid for World {
@@ -1256,28 +1281,6 @@ mod tests {
         );
     }
 
-    /// The number of rooms from `from` to every room, by the edges.
-    fn distances(w: &World, from: Cell) -> Vec<Option<usize>> {
-        let mut out = vec![None; CW * CH];
-        out[from.1 * CW + from.0] = Some(0);
-        let mut queue = VecDeque::from([from]);
-        while let Some((x, y)) = queue.pop_front() {
-            let d = out[y * CW + x].unwrap();
-            for (bit, nx, ny) in [
-                (L, x.wrapping_sub(1), y),
-                (R, x + 1, y),
-                (U, x, y.wrapping_sub(1)),
-                (D, x, y + 1),
-            ] {
-                if w.edges[y * CW + x] & bit != 0 && out[ny * CW + nx].is_none() {
-                    out[ny * CW + nx] = Some(d + 1);
-                    queue.push_back((nx, ny));
-                }
-            }
-        }
-        out
-    }
-
     fn room(p: &Placed) -> Cell {
         (p.x as usize / 8, p.y as usize / 8)
     }
@@ -1306,7 +1309,10 @@ mod tests {
         assert!(nearest <= 5 + 4, "{nearest} rooms to the first stone");
         let rooms = w.edges.iter().filter(|&&e| e != 0).count();
         println!("{rooms} rooms, {way} from the start to the altar");
-        assert!(rooms <= 512, "{rooms} rooms do not fit the game's queue");
+        assert!(
+            rooms <= MAX_ROOMS,
+            "{rooms} rooms do not fit the game's queue"
+        );
     }
 
     #[test]
@@ -1320,6 +1326,28 @@ mod tests {
                 assert!(!seen[y * WW + x], "the hero is past the gate at {x}, {y}");
             }
         }
+    }
+
+    #[test]
+    fn enemies_wait_in_good_places() {
+        let w = generate(SEED);
+        assert!(w.enemies.len() <= MAX_ENEMIES, "{}", w.enemies.len());
+        let start = (w.start.0 as usize / 8, w.start.1 as usize / 8);
+        let far = distances(&w, start);
+        let mut kinds = [0; 4];
+        for e in &w.enemies {
+            let (x, y) = (e.x as usize, e.y as usize);
+            kinds[e.kind as usize] += 1;
+            assert!(!tile::solid(w.tile(x, y)), "{e:?} is in a wall");
+            assert!(far[y / 8 * CW + x / 8] > Some(2), "{e:?} is at the start");
+            match e.kind {
+                enemy::RAT => assert!(tile::solid(w.tile(x, y + 1)), "{e:?}"),
+                enemy::SPIDER => assert!(tile::solid(w.tile(x, y - 1)), "{e:?}"),
+                _ => {}
+            }
+        }
+        println!("rats, bats, spiders: {:?}", &kinds[1..]);
+        assert!(kinds[1..].iter().all(|&n| n >= 10), "{kinds:?}");
     }
 
     #[test]

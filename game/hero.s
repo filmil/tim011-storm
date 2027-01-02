@@ -25,6 +25,13 @@
 	.globl	hero_hp
 	.globl	hero_hurt
 	.globl	px_flags
+	.globl	hero_hit
+	.globl	hero_revive
+	.globl	hero_dead
+	.globl	strike
+	.globl	redraw
+	.globl	room_here
+	.globl	sound_ouch
 
 K_LEFT = 0x01
 K_RIGHT = 0x02
@@ -36,7 +43,6 @@ K_FIRE = 0x20
 GRAVITY = 6
 JUMP_V = 62			; 18 pixels up: over a block two tiles high
 MAX_FALL = 64
-HP_FULL = 8
 
 ST_GROUND = 0
 ST_AIR = 1
@@ -55,6 +61,9 @@ hero_hp:	.ds	1
 hero_hurt:	.ds	1		; frames of blinking after a hit
 jump_latch:	.ds	1		; set until the jump key goes up
 moved:		.ds	1
+hero_dead:	.ds	1		; set when the last heart is gone
+safe_x:		.ds	2		; where the hero wakes after a death
+safe_y:		.ds	2
 air_dx:		.ds	1		; the keys left or right held when the feet left the ground
 
 	.area	_CODE
@@ -66,11 +75,19 @@ hero_init:
 	add	hl,hl
 	inc	hl
 	inc	hl
-	ld	(hero_x),hl
+	ld	(safe_x),hl
 	ld	hl,(_start_y)
 	add	hl,hl
 	add	hl,hl
 	add	hl,hl
+	ld	(safe_y),hl
+	; fall through
+
+; Puts the hero, well again, where it took the last stone, or at the start.
+hero_revive:
+	ld	hl,(safe_x)
+	ld	(hero_x),hl
+	ld	hl,(safe_y)
 	ld	(hero_y),hl
 	ld	a,#HP_FULL
 	ld	(hero_hp),a
@@ -83,7 +100,68 @@ hero_init:
 	ld	(hero_hurt),a
 	ld	(jump_latch),a
 	ld	(air_dx),a
+	ld	(hero_dead),a
 	ret
+
+; The hero takes a stone here: its hearts are full again, and it wakes here
+; after a death.
+	.globl	hero_safe
+hero_safe:
+	ld	hl,(hero_x)
+	ld	(safe_x),hl
+	ld	hl,(hero_y)
+	ld	(safe_y),hl
+	ld	a,#HP_FULL
+	ld	(hero_hp),a
+	ret
+
+; Something hurts the hero: a heart less and a hop, and then nothing can
+; hurt it for a while. Keeps IX.
+HURT = 45
+hero_hit:
+	ld	a,(hero_hurt)
+	or	a
+	ret	nz
+	ld	a,#HURT
+	ld	(hero_hurt),a
+	ld	a,#1
+	ld	(redraw),a
+	call	sound_ouch
+	ld	a,(hero_state)
+	cp	#ST_CLIMB
+	jr	z,1$			; it holds on to the ladder
+	ld	a,#ST_AIR
+	ld	(hero_state),a
+	ld	a,#-36
+	ld	(hero_vy),a
+1$:	ld	hl,#hero_hp
+	dec	(hl)
+	ret	nz
+	ld	a,#1
+	ld	(hero_dead),a
+	ret
+
+; Spikes, thorns and the like hurt at the feet of the hero and at its head.
+hazards:
+	ld	hl,(hero_x)
+	inc	hl
+	inc	hl
+	ld	de,(hero_y)
+	inc	de
+	call	px_flags
+	and	#TF_HURTS
+	jr	nz,hero_hit
+	ld	hl,(hero_y)
+	ld	de,#6
+	add	hl,de
+	ex	de,hl
+	ld	hl,(hero_x)
+	inc	hl
+	inc	hl
+	call	px_flags
+	and	#TF_HURTS
+	ret	z
+	jr	hero_hit
 
 ; The flags of the tile under world pixel HL, DE in A (the kind in C).
 ; Keeps HL and DE.
@@ -224,7 +302,8 @@ hero_update:
 	jr	z,1$
 	dec	a
 	ld	(hero_hurt),a
-1$:	ld	a,(keys)
+1$:	call	hazards
+	ld	a,(keys)
 	and	#K_JUMP
 	jr	nz,2$
 	ld	(jump_latch),a
@@ -483,9 +562,9 @@ pictures:
 	ld	b,#S_HERO_WALK1_R
 	jr	z,1$
 	ld	b,#S_HERO_WALK2_R
-1$:	ld	a,(keys)
-	and	#K_FIRE
-	jr	z,2$
+1$:	ld	a,(strike)
+	cp	#7
+	jr	c,2$
 	ld	b,#S_HERO_ATTACK_R
 2$:	ld	a,(hero_hurt)
 	and	#4
