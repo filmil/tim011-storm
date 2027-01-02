@@ -282,6 +282,9 @@ help_text:
 	.db	224, 45
 	.ascii	"PRESS A KEY TO PLAY"
 	.db	0
+	.db	248, HCOL
+	.include "version.inc"
+	.db	0
 	.db	0xff
 
 hp_text:	.ds	9
